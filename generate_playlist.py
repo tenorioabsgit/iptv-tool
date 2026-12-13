@@ -8,12 +8,13 @@ URL fixa: https://raw.githubusercontent.com/tenorioabsgit/iptv-tool/main/playlis
 import re
 import json
 import os
+import sys
 import random
 import threading
 import time
 import requests
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urljoin, urlsplit
 
@@ -362,6 +363,15 @@ SOURCES = {
 
 TARGET_REGIONS = ['BR', 'US', 'GB', 'CA', 'PT', 'AO', 'MZ', 'CV']
 OUTPUT_FILE = 'playlist.m3u'
+
+# Guarda de sanidade: a playlist nova so e publicada se tiver pelo menos esta
+# fracao dos canais da playlist atual. Para uma reducao intencional (ex.: fontes
+# removidas), rode uma vez com a variavel de ambiente PLAYLIST_FORCE=1.
+MIN_CHANNEL_RATIO = 0.6
+FORCE_ENV_VAR = 'PLAYLIST_FORCE'
+
+SOURCE_TIMEOUT = 30                   # segundos para baixar cada fonte
+SOURCE_RETRY_WAIT = 3                 # espera antes da (unica) nova tentativa
 
 USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
 
@@ -759,20 +769,39 @@ def update_extinf_group(extinf_line, new_group):
 
 
 def download_m3u(url, name):
-    """Baixa uma playlist M3U."""
+    """Baixa uma playlist M3U. Retorna (conteudo, qtd_canais, erro); erro e None se deu certo."""
     print(f"  Baixando {name}...")
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+    headers = {'User-Agent': USER_AGENT}
+    error = None
 
-    try:
-        response = requests.get(url, headers=headers, timeout=30)
-        response.raise_for_status()
-        content = response.text
+    for attempt in range(2):  # uma nova tentativa em erro de rede/timeout/5xx
+        if attempt:
+            time.sleep(SOURCE_RETRY_WAIT)
+        try:
+            response = requests.get(url, headers=headers, timeout=SOURCE_TIMEOUT)
+        except requests.RequestException as e:
+            error = f'{type(e).__name__}: {e}'
+            continue
+        if response.status_code >= 500 or response.status_code == 429:
+            error = f'HTTP {response.status_code}'
+            continue
+        if response.status_code >= 400:
+            error = f'HTTP {response.status_code}'
+            break
+        try:
+            # As fontes sao UTF-8, mas varias nao declaram charset (requests chutaria)
+            content = response.content.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            content = response.text
         channel_count = content.count('#EXTINF')
-        print(f"    OK! ({channel_count} canais)")
-        return content, channel_count
-    except Exception as e:
-        print(f"    ERRO: {e}")
-        return None, 0
+        if channel_count == 0:
+            error = 'resposta sem nenhum #EXTINF'
+            break
+        print(f"    OK! {name} ({channel_count} canais)")
+        return content, channel_count, None
+
+    print(f"    ERRO em {name}: {error}")
+    return None, 0, error
 
 
 def update_extinf_name(extinf_line, new_name):
@@ -1048,35 +1077,44 @@ def test_channels_parallel(channels):
 
 
 def collect_all_channels():
-    """Coleta canais de todas as fontes."""
+    """Coleta canais de todas as fontes. Retorna (canais, fontes_com_falha)."""
     print("\nColetando canais...")
 
     all_channels = []
+    failed_sources = []  # [(nome, erro)]
 
     # Download paralelo de todas as fontes
     def fetch_source(source_key, source):
         region = source.get('region', '')
         if region not in TARGET_REGIONS:
-            return []
-        content, count = download_m3u(source['url'], source['name'])
+            return [], None
+        content, count, error = download_m3u(source['url'], source['name'])
         if not content:
-            return []
+            return [], error
         channels = parse_m3u_to_channels(content, source['name'], region)
         by_name = source.get('region_from_name')
         if by_name:
             kept = filter_by_region_tags(channels, by_name)
             print(f"    {source['name']}: {len(kept)} de {len(channels)} canais nos paises-alvo")
             channels = kept
-        return channels
+        return channels, None
 
     with ThreadPoolExecutor(max_workers=8) as executor:
-        futures = {
-            executor.submit(fetch_source, key, src): key
-            for key, src in SOURCES.items()
-        }
-        for future in as_completed(futures):
-            channels = future.result()
+        futures = [(src, executor.submit(fetch_source, key, src)) for key, src in SOURCES.items()]
+        # Junta na ordem de SOURCES (e nao na ordem de chegada): assim a deduplicacao
+        # sempre mantem a mesma fonte quando uma URL aparece em mais de uma.
+        for src, future in futures:
+            try:
+                channels, error = future.result()
+            except Exception as e:  # uma fonte com conteudo inesperado nao derruba as outras
+                channels, error = [], f'erro inesperado: {e!r}'
+            if error:
+                failed_sources.append((src['name'], error))
             all_channels.extend(channels)
+
+    print(f"\nFontes com falha: {len(failed_sources)} de {len(SOURCES)}")
+    for name, error in failed_sources:
+        print(f"  - {name}: {error}")
 
     # Adicionar canais extras (VH1, MTV)
     if EXTRA_CHANNELS:
@@ -1107,13 +1145,13 @@ def collect_all_channels():
         print(f"\nAplicando fallback de logos...")
         all_channels = apply_logo_fallbacks(all_channels)
 
-    return all_channels
+    return all_channels, failed_sources
 
 
 def generate_m3u_content(channels):
     """Gera conteudo M3U."""
     lines = ['#EXTM3U']
-    lines.append(f'# Atualizado: {datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")}')
+    lines.append(f'# Atualizado: {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")}')
     lines.append(f'# Canais: {len(channels)}')
     lines.append('')
 
@@ -1139,21 +1177,72 @@ def generate_m3u_content(channels):
 
 
 # ============================================================
+# GUARDA DE SANIDADE
+# ============================================================
+
+def read_previous_channel_count(path):
+    """Qtd de canais da playlist ja publicada (linha '# Canais: N' ou contagem de #EXTINF).
+
+    Retorna None se o arquivo nao existir.
+    """
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            content = f.read()
+    except OSError:
+        return None
+    match = re.search(r'^# Canais:\s*(\d+)\s*$', content, flags=re.MULTILINE)
+    if match:
+        return int(match.group(1))
+    return sum(1 for line in content.splitlines() if line.startswith('#EXTINF'))
+
+
+def check_sanity(new_count, previous_count, min_ratio=MIN_CHANNEL_RATIO):
+    """Decide se a playlist nova pode ser publicada.
+
+    Retorna None se estiver tudo bem, ou o motivo (string) para NAO publicar.
+    """
+    if new_count <= 0:
+        return 'nenhum canal funcionando'
+    if previous_count and new_count < previous_count * min_ratio:
+        return (f'apenas {new_count} canais funcionando, menos de {min_ratio:.0%} '
+                f'dos {previous_count} da playlist atual')
+    return None
+
+
+def write_run_summary(lines):
+    """Imprime o resumo e, no GitHub Actions, acrescenta ao resumo do job."""
+    print()
+    for line in lines:
+        print(line)
+    summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary_path:
+        try:
+            with open(summary_path, 'a', encoding='utf-8') as f:
+                f.write('\n'.join(lines) + '\n\n')
+        except OSError as e:
+            print(f"  AVISO: nao foi possivel gravar o resumo do job: {e}")
+
+
+# ============================================================
 # MAIN
 # ============================================================
 
 def main():
+    """Gera a playlist. Retorna o codigo de saida (0 = ok, 1 = nada foi publicado)."""
     print("=" * 60)
     print("IPTV PLAYLIST GENERATOR")
     print("=" * 60)
-    print(f"Data: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}")
+    print(f"Data: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}")
 
     # 1. Coletar canais
-    all_channels = collect_all_channels()
+    all_channels, failed_sources = collect_all_channels()
+
+    summary = [f"- Fontes com falha: {len(failed_sources)} de {len(SOURCES)}"]
+    summary += [f"  - {name}: {error}" for name, error in failed_sources]
 
     if not all_channels:
-        print("Nenhum canal encontrado!")
-        return
+        write_run_summary(["ERRO: nenhum canal coletado; playlist NAO atualizada."] + summary)
+        return 1
 
     # 2. Testar canais
     results, working = test_channels_parallel(all_channels)
@@ -1162,17 +1251,32 @@ def main():
     working_channels = [r for r in results if r['status'] == 'OK']
 
     print(f"\nResultado: {working}/{len(all_channels)} funcionando ({working*100//len(all_channels)}%)")
+    summary.insert(0, f"- Canais funcionando: {working} de {len(all_channels)} testados")
 
-    # 3. Gerar playlist
+    # 3. Guarda de sanidade: nao publicar uma playlist muito menor que a atual
+    previous_count = read_previous_channel_count(OUTPUT_FILE)
+    problem = check_sanity(len(working_channels), previous_count)
+    forced = os.environ.get(FORCE_ENV_VAR, '').strip().lower() in ('1', 'true', 'yes')
+    if problem and forced and working_channels:
+        print(f"\nAVISO: {problem} - publicando mesmo assim ({FORCE_ENV_VAR} ativo)")
+    elif problem:
+        write_run_summary([f"ERRO: {problem}; playlist NAO atualizada."] + summary)
+        return 1
+
+    # 4. Gerar playlist
     playlist_content = generate_m3u_content(working_channels)
 
-    # 4. Salvar
-    with open(OUTPUT_FILE, 'w', encoding='utf-8') as f:
+    # 5. Salvar (arquivo temporario + troca, para nunca deixar a playlist pela metade)
+    tmp_file = OUTPUT_FILE + '.tmp'
+    with open(tmp_file, 'w', encoding='utf-8') as f:
         f.write(playlist_content)
+    os.replace(tmp_file, OUTPUT_FILE)
 
     print(f"\nPlaylist salva: {OUTPUT_FILE}")
     print(f"Total de canais: {len(working_channels)}")
+    write_run_summary(summary)
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

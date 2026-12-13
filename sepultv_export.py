@@ -70,14 +70,23 @@ def section_of(group: str) -> str:
 
 
 def assign_ids(channels: list[dict]) -> list[str]:
-    """Um id por canal, na ordem da lista: a k-ésima repetição de uma chave (k>=2) ganha "~k"."""
-    seen: dict[str, int] = {}
-    ids = []
-    for c in channels:
-        key = channel_key(c["name"], c["group"], c["tvg_id"])
-        count = seen.get(key, 0) + 1
-        seen[key] = count
-        ids.append(key if count == 1 else key + "~" + str(count))
+    """Um id por canal, na ordem da lista.
+
+    Canais de mesma chave são numerados pela ordem de code point da URL (empate: ordem
+    da lista), e não pela posição na lista, que muda a cada geração: a menor URL fica
+    com a chave pura, a seguinte com "~2", e assim por diante.
+    """
+    keys = [channel_key(c["name"], c["group"], c["tvg_id"]) for c in channels]
+    siblings: dict[str, list[int]] = {}
+    for i, key in enumerate(keys):
+        siblings.setdefault(key, []).append(i)
+    ids = list(keys)
+    for key, idxs in siblings.items():
+        if len(idxs) < 2:
+            continue
+        for rank, i in enumerate(sorted(idxs, key=lambda j: channels[j]["url"]), start=1):
+            if rank > 1:
+                ids[i] = key + "~" + str(rank)
     return ids
 
 

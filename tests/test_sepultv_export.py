@@ -143,8 +143,33 @@ class AssignIdsTest(unittest.TestCase):
 
     def test_ids_are_unique_in_fixture(self):
         ids = assign_ids(parse_m3u(read_sample()))
-        self.assertEqual(len(ids), 32)
-        self.assertEqual(len(set(ids)), 32)
+        self.assertEqual(len(ids), 35)
+        self.assertEqual(len(set(ids)), 35)
+
+    def test_siblings_numbered_by_url_not_list_order(self):
+        channels = [
+            ch("Canal", "http://s/c", "PT"),
+            ch("Canal", "http://s/a", "PT"),
+            ch("Canal HD", "http://s/b", "PT"),
+            ch("Outro", "http://s/0", "PT"),
+        ]
+        self.assertEqual(assign_ids(channels), ["n:canal|pt~3", "n:canal|pt", "n:canal|pt~2", "n:outro|pt"])
+
+    def test_url_order_is_code_point_and_case_sensitive(self):
+        channels = [ch("X", "http://s/b", "PT"), ch("X", "http://s/B", "PT"), ch("X", "http://s/\u00e1", "PT")]
+        self.assertEqual(assign_ids(channels), ["n:x|pt~2", "n:x|pt", "n:x|pt~3"])
+
+    def test_shuffling_siblings_keeps_ids(self):
+        # a mesma lista em outra ordem dá o mesmo id para cada URL (URL repetida: o par se mantém)
+        import random
+
+        channels = parse_m3u(read_sample())
+        pairs = sorted(zip((c["url"] for c in channels), assign_ids(channels)))
+        rng = random.Random(7)
+        for _ in range(20):
+            shuffled = channels[:]
+            rng.shuffle(shuffled)
+            self.assertEqual(sorted(zip((c["url"] for c in shuffled), assign_ids(shuffled))), pairs)
 
 
 class ParseTest(unittest.TestCase):

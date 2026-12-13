@@ -1,6 +1,6 @@
 ﻿#EXTM3U
 # Atualizado: 2026-12-13 06:00:00 UTC
-# Canais: 32
+# Canais: 35
 
 #EXTINF:-1 group-title="BR Noticias" tvg-logo="https://d3bd0tgyk368z1.cloudfront.net/feeds/images/cnn_brasil/CNN_Logo-700x200.png",CNN Brasil (BR) (Substituto BRLG)
 https://amg01391-sbtinfast-amg01391c11-lg-br-9982.playouts.now.amagi.tv/playlist/amg01391-addigital-cnnmoneyhevc-lgbr/playlist.m3u8
@@ -16,6 +16,12 @@ https://rnw-rn-tcl-roku-syndication.otteravision.com/rnw/rn/rnw_rn.m3u8
 https://rnw-rn.otteravision.com/rnw/rn/rnw_rn.m3u8
 #EXTINF:-1 group-title="BR FAST",Olá, Mundo
 https://ffalconnow.api.leiniao.com/media-channel-api/ffalconLive/v1/69ba63ecdd8e6418eb54997f/bunnycontent_main.m3u8
+#EXTINF:-1 group-title="BR FAST",Canal Ordem (BR)
+https://c.example.com/ordem/playlist.m3u8
+#EXTINF:-1 group-title="BR FAST",Canal Ordem (BR)
+https://a.example.com/ordem/playlist.m3u8
+#EXTINF:-1 group-title="BR FAST",Canal Ordem (BR)
+https://b.example.com/ordem/playlist.m3u8
 #EXTINF:-1 group-title="BR FAST" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/1/1d/Sony_Pictures_Television_logo.svg/640px-Sony_Pictures_Television_logo.svg.png",Sony One - Emoções (BR)
 https://spt-sonyoneemocoes-1-br.samsung.wurl.tv/playlist.m3u8
 #EXTINF:-1 group-title="BR FAST" tvg-logo="http://img.platform.wurl.dev/channel/1422/lg/01620a/LG-Logo-PNG-100x100_v2.png",Sony One Emoções

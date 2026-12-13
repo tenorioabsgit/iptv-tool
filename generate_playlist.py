@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urljoin, urlsplit
 
+import sepultv_export
+
 # ============================================================
 # CONFIGURACAO
 # ============================================================
@@ -364,6 +366,10 @@ SOURCES = {
 
 TARGET_REGIONS = ['BR', 'US', 'GB', 'CA', 'PT', 'AO', 'MZ', 'CV']
 OUTPUT_FILE = 'playlist.m3u'
+
+# Catalogos compactos lidos pelos apps SepulTV (br.json e intl.json), gerados a
+# partir do mesmo texto gravado em OUTPUT_FILE.
+SEPULTV_DIR = 'sepultv'
 
 # Guarda de sanidade: a playlist nova so e publicada se tiver pelo menos esta
 # fracao dos canais da playlist atual. Para uma reducao intencional (ex.: fontes
@@ -1304,14 +1310,26 @@ def main():
     # 4. Gerar playlist
     playlist_content = generate_m3u_content(working_channels)
 
-    # 5. Salvar (arquivo temporario + troca, para nunca deixar a playlist pela metade)
+    # 5. Catalogos SepulTV: convertidos do proprio texto da playlist (mesmos canais,
+    #    mesma ordem, mesmo "# Atualizado:"). Montados antes de gravar qualquer coisa:
+    #    se a conversao falhar, a playlist tambem nao e trocada.
+    sepultv_br, sepultv_intl = sepultv_export.catalogs_from_m3u(playlist_content)
+
+    # 6. Salvar (arquivo temporario + troca, para nunca deixar um arquivo pela metade)
     tmp_file = OUTPUT_FILE + '.tmp'
     with open(tmp_file, 'w', encoding='utf-8') as f:
         f.write(playlist_content)
     os.replace(tmp_file, OUTPUT_FILE)
+    sepultv_export.write_json_files(SEPULTV_DIR, {
+        sepultv_export.BR_FILE: sepultv_br,
+        sepultv_export.INTL_FILE: sepultv_intl,
+    })
 
     print(f"\nPlaylist salva: {OUTPUT_FILE}")
     print(f"Total de canais: {len(working_channels)}")
+    for file_name, catalog in ((sepultv_export.BR_FILE, sepultv_br), (sepultv_export.INTL_FILE, sepultv_intl)):
+        total = sum(len(group['channels']) for group in catalog['groups'])
+        print(f"SepulTV {SEPULTV_DIR}/{file_name}: {len(catalog['groups'])} grupos, {total} canais")
     write_run_summary(summary)
     return 0
 

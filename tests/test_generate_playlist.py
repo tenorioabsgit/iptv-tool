@@ -340,6 +340,7 @@ class MainGuardTest(unittest.TestCase):
             environ.update(env or {})
             log = io.StringIO()
             with mock.patch.object(gp, 'OUTPUT_FILE', output), \
+                    mock.patch.object(gp, 'SEPULTV_DIR', os.path.join(tmp, 'sepultv')), \
                     mock.patch.object(gp, 'collect_all_channels',
                                       return_value=(channels, list(failed_sources))), \
                     mock.patch.object(gp, 'test_channels_parallel', return_value=(results, ok_count)), \
@@ -359,7 +360,7 @@ class MainGuardTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('# Canais: 80', content)
         self.assertEqual(content.count('#EXTINF'), 80)
-        self.assertEqual(files, ['playlist.m3u'])  # sem arquivo temporario sobrando
+        self.assertEqual(sorted(files), ['playlist.m3u', 'sepultv'])  # sem arquivo temporario sobrando
 
     def test_keeps_old_playlist_when_count_drops(self):
         code, content, log, _ = self.run_main(100, 59, self.PREVIOUS,

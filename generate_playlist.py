@@ -8,10 +8,14 @@ URL fixa: https://raw.githubusercontent.com/tenorioabsgit/iptv-tool/main/playlis
 import re
 import json
 import os
+import random
+import threading
+import time
 import requests
+from collections import Counter
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import multiprocessing
+from urllib.parse import urljoin, urlsplit
 
 # ============================================================
 # CONFIGURACAO
@@ -358,6 +362,19 @@ SOURCES = {
 
 TARGET_REGIONS = ['BR', 'US', 'GB', 'CA', 'PT', 'AO', 'MZ', 'CV']
 OUTPUT_FILE = 'playlist.m3u'
+
+USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+
+# Teste de canais
+TEST_WORKERS = 40                     # threads; o teste e IO-bound, nao depende de CPU
+TEST_TIMEOUT_BUDGET = 10              # segundos no total por canal (playlist + variante)
+TEST_REQUEST_TIMEOUT = 6              # connect/read de cada requisicao
+TEST_MAX_PLAYLIST_BYTES = 128 * 1024  # maximo lido de uma playlist HLS
+TEST_MAX_VARIANTS = 2                 # variantes tentadas de uma master playlist
+TEST_PROGRESS_EVERY = 500
+TEST_MAX_PER_HOST = 4                 # canais simultaneos por host (teto do script antigo; Plex da 429 acima disso)
+TEST_RETRY_WORKERS = 16               # reteste (mais brando) de falhas transitorias
+TEST_RETRY_PAUSE = 15                 # segundos de espera antes do reteste
 
 # Canais extras (VH1 e MTV) adicionados manualmente
 EXTRA_CHANNELS = [
@@ -825,49 +842,207 @@ def deduplicate_channels(channels):
     return unique
 
 
-def test_channel(channel, timeout=8):
-    """Testa se um canal esta funcionando."""
-    url = channel['url']
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+_thread_local = threading.local()
 
+
+def get_session():
+    """Sessao HTTP da thread atual (reaproveita conexoes entre canais do mesmo host)."""
+    session = getattr(_thread_local, 'session', None)
+    if session is None:
+        session = requests.Session()
+        session.headers['User-Agent'] = USER_AGENT
+        session.max_redirects = 5
+        _thread_local.session = session
+    return session
+
+
+_host_limits = {}
+_host_limits_lock = threading.Lock()
+
+
+def _host_limit(url):
+    """Semaforo que limita os testes simultaneos no host da URL."""
+    host = urlsplit(url).netloc.lower()
+    with _host_limits_lock:
+        limit = _host_limits.get(host)
+        if limit is None:
+            limit = _host_limits[host] = threading.BoundedSemaphore(TEST_MAX_PER_HOST)
+    return limit
+
+
+def _looks_like_hls(data):
+    return data.lstrip(b'\xef\xbb\xbf \t\r\n').startswith(b'#EXTM3U')
+
+
+def _looks_like_html(content_type, data):
+    content_type = (content_type or '').lower()
+    if 'text/html' in content_type or 'application/xhtml' in content_type:
+        return True
+    head = data.lstrip(b'\xef\xbb\xbf \t\r\n')[:64].lower()
+    return head.startswith((b'<!doctype html', b'<html'))
+
+
+def _is_hls_url(url):
+    return urlsplit(url).path.lower().endswith(('.m3u8', '.m3u'))
+
+
+def _hls_kind(text):
+    """Classifica uma playlist HLS: 'master', 'media' ou None (invalida)."""
+    if '#EXT-X-STREAM-INF' in text:
+        return 'master'
+    if '#EXTINF' in text or '#EXT-X-TARGETDURATION' in text:
+        return 'media'
+    return None
+
+
+def _hls_variants(text, base_url):
+    """URLs absolutas das variantes de uma master playlist, na ordem em que aparecem."""
+    variants = []
+    expect_uri = False
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('#EXT-X-STREAM-INF'):
+            expect_uri = True
+        elif expect_uri and line and not line.startswith('#'):
+            variants.append(urljoin(base_url, line))
+            expect_uri = False
+    return variants
+
+
+def _fetch_start(url, deadline):
+    """GET (seguindo redirects) lendo so o inicio da resposta.
+
+    Retorna (status_code, content_type, dados, url_final). Playlists HLS sao lidas
+    ate TEST_MAX_PLAYLIST_BYTES; de qualquer outro conteudo so o primeiro bloco
+    (nunca baixa o stream em si).
+    """
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise requests.Timeout('orcamento de tempo do canal esgotado')
+    response = get_session().get(url, timeout=min(TEST_REQUEST_TIMEOUT, remaining), stream=True)
     try:
-        response = requests.get(url, headers=headers, timeout=timeout, stream=True)
+        if response.status_code != 200:
+            return response.status_code, '', b'', response.url
+        chunks = response.iter_content(1024)
+        data = next(chunks, b'')
+        if _looks_like_hls(data):
+            for chunk in chunks:
+                data += chunk
+                if len(data) >= TEST_MAX_PLAYLIST_BYTES or time.monotonic() >= deadline:
+                    break
+        return 200, response.headers.get('Content-Type', ''), data, response.url
+    finally:
+        response.close()
 
-        if response.status_code == 200:
-            first_bytes = next(response.iter_content(1024), b'')
-            response.close()
 
-            if first_bytes:
-                return {**channel, 'status': 'OK'}
+def check_stream(url, deadline):
+    """Verifica se a URL parece um stream reproduzivel. Retorna 'OK' ou o motivo da falha.
 
-        return {**channel, 'status': f'HTTP_{response.status_code}'}
+    - HLS: precisa ser uma playlist valida; se for master, uma das primeiras
+      variantes tem que responder com uma media playlist (segmentos nao sao baixados).
+    - Outros (.ts, .mp4, .mpd...): HTTP 200 com conteudo que nao seja pagina HTML.
+    """
+    status, content_type, data, final_url = _fetch_start(url, deadline)
+    if status != 200:
+        return f'HTTP_{status}'
+    if not data:
+        return 'EMPTY'
 
-    except:
-        return {**channel, 'status': 'ERROR'}
+    if not _looks_like_hls(data):
+        if _looks_like_html(content_type, data):
+            return 'HTML'
+        if _is_hls_url(final_url):
+            return 'NOT_HLS'
+        return 'OK'
+
+    text = data.decode('utf-8', errors='replace')
+    kind = _hls_kind(text)
+    if kind == 'media':
+        return 'OK'
+    if kind is None:
+        return 'HLS_INVALID'
+
+    failure = 'HLS_NO_VARIANT'
+    for variant_url in _hls_variants(text, final_url)[:TEST_MAX_VARIANTS]:
+        try:
+            v_status, _, v_data, _ = _fetch_start(variant_url, deadline)
+        except requests.Timeout:
+            failure = 'VARIANT_TIMEOUT'
+            continue
+        except (requests.RequestException, OSError, ValueError):
+            failure = 'VARIANT_ERROR'
+            continue
+        if v_status != 200:
+            failure = f'VARIANT_HTTP_{v_status}'
+        elif _looks_like_hls(v_data) and _hls_kind(v_data.decode('utf-8', errors='replace')) == 'media':
+            return 'OK'
+        else:
+            failure = 'VARIANT_INVALID'
+    return failure
 
 
-def test_channels_parallel(channels):
-    """Testa canais em paralelo."""
-    cpu_count = multiprocessing.cpu_count()
-    max_workers = max(4, cpu_count - 1)
+def test_channel(channel, timeout=TEST_TIMEOUT_BUDGET):
+    """Testa se um canal esta funcionando (timeout = orcamento total em segundos)."""
+    try:
+        with _host_limit(channel['url']):
+            status = check_stream(channel['url'], time.monotonic() + timeout)
+    except requests.Timeout:
+        status = 'TIMEOUT'
+    except (requests.RequestException, OSError, ValueError):
+        # ValueError cobre URLs malformadas (inclui UnicodeError)
+        status = 'ERROR'
+    return {**channel, 'status': status}
 
-    print(f"\nTestando {len(channels)} canais com {max_workers} workers...")
 
-    results = []
+# Falhas que podem ser so limite de requisicoes/instabilidade: merecem um reteste
+_TRANSIENT_STATUS = re.compile(r'(?:VARIANT_)?(?:TIMEOUT|HTTP_429|HTTP_5\d\d)')
+
+
+def _test_batch(channels, indexes, results, workers):
+    """Testa channels[i] para cada i em indexes, gravando em results[i]."""
     working = 0
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        future_to_index = {executor.submit(test_channel, channels[i]): i for i in indexes}
 
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_to_channel = {executor.submit(test_channel, ch): ch for ch in channels}
-
-        for i, future in enumerate(as_completed(future_to_channel), 1):
-            result = future.result()
-            results.append(result)
+        for done, future in enumerate(as_completed(future_to_index), 1):
+            index = future_to_index[future]
+            try:
+                result = future.result()
+            except Exception as e:  # rede de seguranca: um canal nunca derruba a execucao
+                print(f"  AVISO: erro inesperado ao testar {channels[index]['url']!a}: {e!r}")
+                result = {**channels[index], 'status': 'ERROR'}
+            results[index] = result
 
             if result['status'] == 'OK':
                 working += 1
 
-            if i % 100 == 0 or i == len(channels):
-                print(f"  Progresso: {i}/{len(channels)} ({working} OK)")
+            if done % TEST_PROGRESS_EVERY == 0 or done == len(indexes):
+                print(f"  Progresso: {done}/{len(indexes)} ({working} OK)")
+
+
+def test_channels_parallel(channels):
+    """Testa canais em paralelo. Retorna (resultados na ordem de entrada, qtd OK)."""
+    print(f"\nTestando {len(channels)} canais com {TEST_WORKERS} workers...")
+
+    results = [None] * len(channels)
+
+    # Ordem embaralhada (fixa) para nao disparar dezenas de requisicoes simultaneas
+    # no mesmo host: as fontes listam centenas de canais seguidos do mesmo servidor.
+    order = list(range(len(channels)))
+    random.Random(0).shuffle(order)
+    _test_batch(channels, order, results, TEST_WORKERS)
+
+    retry = [i for i in order if _TRANSIENT_STATUS.fullmatch(results[i]['status'])]
+    if retry:
+        print(f"\nRetestando {len(retry)} canais com falha transitoria "
+              f"(429/5xx/timeout) com {TEST_RETRY_WORKERS} workers...")
+        time.sleep(TEST_RETRY_PAUSE)
+        _test_batch(channels, retry, results, TEST_RETRY_WORKERS)
+
+    working = sum(1 for r in results if r['status'] == 'OK')
+    failures = Counter(r['status'] for r in results if r['status'] != 'OK')
+    if failures:
+        print("  Falhas por motivo: " + ", ".join(f"{k}={v}" for k, v in failures.most_common(12)))
 
     return results, working
 

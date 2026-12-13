@@ -101,13 +101,6 @@ SOURCES = {
         'region': 'BR',
     },
 
-    # Lingua Portuguesa - todos os paises (GitHub)
-    'iptv_org_por': {
-        'name': 'IPTV-Org Português',
-        'url': 'https://iptv-org.github.io/iptv/languages/por.m3u',
-        'region': 'BR',
-    },
-
     # ============================================================
     # EUA
     # ============================================================
@@ -321,6 +314,14 @@ SOURCES = {
         'name': 'Free-TV Portugal',
         'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_portugal.m3u8',
         'region': 'PT',
+    },
+
+    # Lingua Portuguesa - todos os paises (GitHub). Fica depois das fontes
+    # de Portugal para que, na deduplicacao, os canais PT fiquem no grupo PT.
+    'iptv_org_por': {
+        'name': 'IPTV-Org Português',
+        'url': 'https://iptv-org.github.io/iptv/languages/por.m3u',
+        'region': 'BR',
     },
 
     # ============================================================

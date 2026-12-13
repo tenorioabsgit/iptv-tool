@@ -27,7 +27,40 @@ SOURCES = {
     # BRASIL
     # ============================================================
 
-    # Brasil (apsattv.com)
+    # TV aberta, publica e local primeiro: na deduplicacao, um canal que
+    # tambem aparece em plataforma FAST fica no grupo BR TV Aberta.
+    'iptv_org_br': {
+        'name': 'IPTV-Org Brasil',
+        'url': 'https://iptv-org.github.io/iptv/countries/br.m3u',
+        'region': 'BR',
+    },
+    'freetv_br': {
+        'name': 'Free-TV Brasil',
+        'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_brazil.m3u8',
+        'region': 'BR',
+    },
+    'fta_br': {
+        'name': 'FTA-IPTV Brasil',
+        'url': 'https://raw.githubusercontent.com/joaoguidugli/FTA-IPTV-Brasil/master/playlist.m3u8',
+        'region': 'BR',
+    },
+    'redeitv_br': {
+        'name': 'Rede iTV Brasil',
+        'url': 'https://www.apsattv.com/redeitv.m3u',
+        'region': 'BR',
+    },
+    'olhosnatv_br': {
+        'name': 'Olhos na TV Brasil',
+        'url': 'https://www.apsattv.com/olhosnatv.m3u',
+        'region': 'BR',
+    },
+    'nexonic_br': {
+        'name': 'Nexonic Brasil',
+        'url': 'https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/countries/br.m3u',
+        'region': 'BR',
+    },
+
+    # Plataformas FAST (apsattv.com)
     'samsung_br': {
         'name': 'Samsung TV Plus Brasil',
         'url': 'https://www.apsattv.com/ssungbra.m3u',
@@ -48,11 +81,6 @@ SOURCES = {
         'url': 'https://www.apsattv.com/soultv.m3u',
         'region': 'BR',
     },
-    'redeitv_br': {
-        'name': 'Rede iTV Brasil',
-        'url': 'https://www.apsattv.com/redeitv.m3u',
-        'region': 'BR',
-    },
     'movieark_br': {
         'name': 'Movieark Brasil',
         'url': 'https://www.apsattv.com/moviearkbr.m3u',
@@ -64,22 +92,6 @@ SOURCES = {
         'region': 'BR',
     },
 
-    # Brasil (GitHub agregadores)
-    'iptv_org_br': {
-        'name': 'IPTV-Org Brasil',
-        'url': 'https://iptv-org.github.io/iptv/countries/br.m3u',
-        'region': 'BR',
-    },
-    'freetv_br': {
-        'name': 'Free-TV Brasil',
-        'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_brazil.m3u8',
-        'region': 'BR',
-    },
-    'fta_br': {
-        'name': 'FTA-IPTV Brasil',
-        'url': 'https://raw.githubusercontent.com/joaoguidugli/FTA-IPTV-Brasil/master/playlist.m3u8',
-        'region': 'BR',
-    },
 
     # Brasil (BuddyChewChew)
     'plutotv_br': {
@@ -88,18 +100,6 @@ SOURCES = {
         'region': 'BR',
     },
 
-    # Brasil - TVs locais e web (apsattv.com)
-    'olhosnatv_br': {
-        'name': 'Olhos na TV Brasil',
-        'url': 'https://www.apsattv.com/olhosnatv.m3u',
-        'region': 'BR',
-    },
-    # Brasil - canais oficiais gratuitos (GitHub, derivado do iptv-org)
-    'nexonic_br': {
-        'name': 'Nexonic Brasil',
-        'url': 'https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/countries/br.m3u',
-        'region': 'BR',
-    },
 
     # ============================================================
     # EUA

@@ -520,6 +520,59 @@ def get_final_group(original_group, region, channel_name='', source=''):
     return 'Others'
 
 
+# Atributo "solto" depois da virgula (ex.: HP: #EXTINF:-1,tvg-id="X",tvg-logo="Y",Nome)
+_EXTINF_STRAY_ATTR = re.compile(r'\s*[\w-]+="[^"]*"\s*,')
+_EXTINF_HEAD = re.compile(r'^#EXTINF:\s*([^\s,]*)')
+_EXTINF_DURATION = re.compile(r'-?\d+(?:\.\d+)?')
+
+
+def find_extinf_name_start(extinf_line):
+    """Retorna o indice onde comeca o nome do canal na linha EXTINF (-1 se nao houver).
+
+    O nome vem depois da primeira virgula FORA de aspas (atributos podem conter
+    virgulas entre aspas e o proprio nome pode conter virgulas).
+    """
+    start = -1
+    in_quotes = False
+    for i, c in enumerate(extinf_line):
+        if c == '"':
+            in_quotes = not in_quotes
+        elif c == ',' and not in_quotes:
+            start = i + 1
+            break
+    if start < 0:
+        # Sem virgula fora de aspas (aspas desbalanceadas?): usa a ultima virgula
+        return extinf_line.rfind(',') + 1 or -1
+    # Algumas fontes colocam atributos depois da virgula, separados por virgulas
+    while True:
+        m = _EXTINF_STRAY_ATTR.match(extinf_line, start)
+        if not m:
+            return start
+        start = m.end()
+
+
+def extract_name_from_extinf(extinf_line):
+    """Extrai o nome do canal de uma linha EXTINF."""
+    start = find_extinf_name_start(extinf_line)
+    return extinf_line[start:].strip() if start >= 0 else 'Unknown'
+
+
+def insert_extinf_attr(extinf_line, attr):
+    """Insere um atributo logo apos a duracao (#EXTINF:-1 attr ...).
+
+    Funciona com qualquer duracao (-1, 0, ...); duracao invalida (ex.: "None")
+    e normalizada para -1.
+    """
+    m = _EXTINF_HEAD.match(extinf_line)
+    if not m:
+        return extinf_line
+    duration = m.group(1) if _EXTINF_DURATION.fullmatch(m.group(1)) else '-1'
+    rest = extinf_line[m.end():]
+    if not rest.startswith(','):
+        rest = ' ' + rest.lstrip()
+    return f'#EXTINF:{duration} {attr}{rest}'
+
+
 def extract_group_from_extinf(extinf_line):
     """Extrai o group-title de uma linha EXTINF."""
     match = re.search(r'group-title="([^"]*)"', extinf_line)
@@ -596,12 +649,10 @@ def save_logo_fallbacks(fallbacks):
 def update_extinf_logo(extinf_line, logo_url):
     """Adiciona ou atualiza o tvg-logo em uma linha EXTINF."""
     if 'tvg-logo="' in extinf_line:
-        return re.sub(r'tvg-logo="[^"]*"', f'tvg-logo="{logo_url}"', extinf_line)
-    # Sem tvg-logo: adicionar antes da vírgula
-    if '#EXTINF:-1,' in extinf_line and '#EXTINF:-1 ' not in extinf_line:
-        return extinf_line.replace('#EXTINF:-1,', f'#EXTINF:-1 tvg-logo="{logo_url}",', 1)
-    else:
-        return extinf_line.replace('#EXTINF:-1 ', f'#EXTINF:-1 tvg-logo="{logo_url}" ', 1)
+        # lambda: a URL nao pode ser interpretada como template de regex (\1, \g<..>)
+        return re.sub(r'tvg-logo="[^"]*"', lambda m: f'tvg-logo="{logo_url}"', extinf_line)
+    # Sem tvg-logo: adicionar logo apos a duracao
+    return insert_extinf_attr(extinf_line, f'tvg-logo="{logo_url}"')
 
 
 def apply_logo_fallbacks(channels):
@@ -685,13 +736,9 @@ def apply_logo_fallbacks(channels):
 def update_extinf_group(extinf_line, new_group):
     """Atualiza o group-title em uma linha EXTINF."""
     if 'group-title="' in extinf_line:
-        return re.sub(r'group-title="[^"]*"', f'group-title="{new_group}"', extinf_line)
-    elif '#EXTINF:-1,' in extinf_line and '#EXTINF:-1 ' not in extinf_line:
-        # Sem atributos: #EXTINF:-1,Name → adiciona group-title antes da vírgula
-        return extinf_line.replace('#EXTINF:-1,', f'#EXTINF:-1 group-title="{new_group}",', 1)
-    else:
-        # Tem atributos mas sem group-title: #EXTINF:-1 tvg-id="...",Name
-        return extinf_line.replace('#EXTINF:-1 ', f'#EXTINF:-1 group-title="{new_group}" ', 1)
+        return re.sub(r'group-title="[^"]*"', lambda m: f'group-title="{new_group}"', extinf_line)
+    # Sem group-title (com ou sem outros atributos): adiciona logo apos a duracao
+    return insert_extinf_attr(extinf_line, f'group-title="{new_group}"')
 
 
 def download_m3u(url, name):
@@ -712,10 +759,10 @@ def download_m3u(url, name):
 
 
 def update_extinf_name(extinf_line, new_name):
-    """Atualiza o nome do canal na linha EXTINF (após a última vírgula)."""
-    comma_idx = extinf_line.rfind(',')
-    if comma_idx >= 0:
-        return extinf_line[:comma_idx + 1] + new_name
+    """Atualiza o nome do canal na linha EXTINF (ver find_extinf_name_start)."""
+    start = find_extinf_name_start(extinf_line)
+    if start >= 0:
+        return extinf_line[:start] + new_name
     return extinf_line
 
 
@@ -730,7 +777,7 @@ def parse_m3u_to_channels(content, source_name, region):
         if line.startswith('#EXTINF'):
             current_extinf = line
         elif line.startswith('http') and current_extinf:
-            raw_name = current_extinf.split(',')[-1].strip() if ',' in current_extinf else 'Unknown'
+            raw_name = extract_name_from_extinf(current_extinf)
             name = clean_channel_name(raw_name)
             original_group = extract_group_from_extinf(current_extinf)
             logo = extract_logo_from_extinf(current_extinf)
@@ -748,6 +795,18 @@ def parse_m3u_to_channels(content, source_name, region):
             current_extinf = None
 
     return channels
+
+
+def filter_by_region_tags(channels, tags):
+    """Mantem so os canais cujo nome contem uma das tags (ex.: '.US') e ajusta a regiao."""
+    kept = []
+    for ch in channels:
+        for tag, reg in tags.items():
+            if re.search(re.escape(tag) + r'\b', ch['name']):
+                ch['region'] = reg
+                kept.append(ch)
+                break
+    return kept
 
 
 def deduplicate_channels(channels):
@@ -830,14 +889,7 @@ def collect_all_channels():
         channels = parse_m3u_to_channels(content, source['name'], region)
         by_name = source.get('region_from_name')
         if by_name:
-            kept = []
-            for ch in channels:
-                raw = ch['extinf'].rsplit(',', 1)[-1]
-                for tag, reg in by_name.items():
-                    if re.search(re.escape(tag) + r'\b', raw):
-                        ch['region'] = reg
-                        kept.append(ch)
-                        break
+            kept = filter_by_region_tags(channels, by_name)
             print(f"    {source['name']}: {len(kept)} de {len(channels)} canais nos paises-alvo")
             channels = kept
         return channels

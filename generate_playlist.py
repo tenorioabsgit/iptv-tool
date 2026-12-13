@@ -618,6 +618,19 @@ def extract_logo_from_extinf(extinf_line):
 
 LOGO_FALLBACKS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logo_fallbacks.json')
 
+# Limites para o arquivo de fallback nao crescer sem controle com lixo
+MAX_LOGO_FALLBACKS = 20000   # total de entradas (acima disso nao aprende novas)
+MAX_LOGO_URL_LENGTH = 500
+MAX_LOGO_KEY_LENGTH = 100
+
+
+def is_valid_logo_url(logo):
+    """So aceita URLs http(s) de tamanho razoavel, sem espacos nem aspas."""
+    return (isinstance(logo, str)
+            and logo.lower().startswith(('http://', 'https://'))
+            and len(logo) <= MAX_LOGO_URL_LENGTH
+            and not re.search(r'[\s"<>]', logo))
+
 
 def normalize_channel_name(name):
     """Normaliza nome do canal para matching de logos."""
@@ -643,17 +656,20 @@ def normalize_channel_name(name):
 
 
 def load_logo_fallbacks():
-    """Carrega o mapeamento de fallback de logos do arquivo JSON."""
+    """Carrega o mapeamento de fallback de logos do arquivo JSON.
+
+    Retorna None se o arquivo existir mas nao puder ser lido (para nao ser sobrescrito).
+    """
     if not os.path.exists(LOGO_FALLBACKS_FILE):
         return {}
     try:
         with open(LOGO_FALLBACKS_FILE, 'r', encoding='utf-8') as f:
             data = json.load(f)
-        # Filtrar chaves que começam com _ (comentários)
-        return {k: v for k, v in data.items() if not k.startswith('_')}
-    except Exception as e:
+        # Filtrar chaves que começam com _ (comentários) e valores que não são URLs
+        return {k: v for k, v in data.items() if not k.startswith('_') and is_valid_logo_url(v)}
+    except (OSError, ValueError, AttributeError) as e:
         print(f"  AVISO: Erro ao carregar logo_fallbacks.json: {e}")
-        return {}
+        return None
 
 
 def save_logo_fallbacks(fallbacks):
@@ -667,9 +683,13 @@ def save_logo_fallbacks(fallbacks):
         if not k.startswith('_'):
             data[k] = fallbacks[k]
     try:
-        with open(LOGO_FALLBACKS_FILE, 'w', encoding='utf-8') as f:
+        # Arquivo temporario + troca: nunca deixa o JSON pela metade
+        tmp_file = LOGO_FALLBACKS_FILE + '.tmp'
+        with open(tmp_file, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
-    except Exception as e:
+            f.write('\n')
+        os.replace(tmp_file, LOGO_FALLBACKS_FILE)
+    except OSError as e:
         print(f"  AVISO: Erro ao salvar logo_fallbacks.json: {e}")
 
 
@@ -690,6 +710,8 @@ def apply_logo_fallbacks(channels):
     2. Fallback hardcoded: logo_fallbacks.json com URLs curadas manualmente
     """
     fallbacks = load_logo_fallbacks()
+    can_save = fallbacks is not None  # arquivo ilegivel: nao sobrescrever as URLs curadas
+    fallbacks = fallbacks or {}
 
     # Camada 1: construir mapa runtime de nome -> logo a partir dos canais que já têm
     runtime_logos = {}
@@ -713,7 +735,9 @@ def apply_logo_fallbacks(channels):
         if logo:
             # Canal já tem logo - registrar no fallback para uso futuro
             norm, norm_no_accent = normalize_channel_name(ch.get('name', ''))
-            if norm and norm not in fallbacks:
+            if (norm and norm not in fallbacks and norm not in new_fallbacks
+                    and len(norm) <= MAX_LOGO_KEY_LENGTH and is_valid_logo_url(logo)
+                    and len(fallbacks) + len(new_fallbacks) < MAX_LOGO_FALLBACKS):
                 new_fallbacks[norm] = logo
             continue
 
@@ -747,7 +771,7 @@ def apply_logo_fallbacks(channels):
             ch['extinf'] = update_extinf_logo(ch['extinf'], found_logo)
 
     # Atualizar fallback com novos logos descobertos
-    if new_fallbacks:
+    if new_fallbacks and can_save:
         fallbacks.update(new_fallbacks)
         save_logo_fallbacks(fallbacks)
         print(f"  Fallback atualizado com {len(new_fallbacks)} novos logos")

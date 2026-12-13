@@ -2,16 +2,21 @@
 IPTV Playlist Generator
 Executa automaticamente via GitHub Actions
 
-URL fixa: https://raw.githubusercontent.com/tenorioabsgit/iptv/main/playlist.m3u
+URL fixa: https://raw.githubusercontent.com/tenorioabsgit/iptv-tool/main/playlist.m3u
 """
 
 import re
 import json
 import os
+import sys
+import random
+import threading
+import time
 import requests
-from datetime import datetime
+from collections import Counter
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import multiprocessing
+from urllib.parse import urljoin, urlsplit
 
 # ============================================================
 # CONFIGURACAO
@@ -22,7 +27,40 @@ SOURCES = {
     # BRASIL
     # ============================================================
 
-    # Brasil (apsattv.com)
+    # TV aberta, publica e local primeiro: na deduplicacao, um canal que
+    # tambem aparece em plataforma FAST fica no grupo BR TV Aberta.
+    'iptv_org_br': {
+        'name': 'IPTV-Org Brasil',
+        'url': 'https://iptv-org.github.io/iptv/countries/br.m3u',
+        'region': 'BR',
+    },
+    'freetv_br': {
+        'name': 'Free-TV Brasil',
+        'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_brazil.m3u8',
+        'region': 'BR',
+    },
+    'fta_br': {
+        'name': 'FTA-IPTV Brasil',
+        'url': 'https://raw.githubusercontent.com/joaoguidugli/FTA-IPTV-Brasil/master/playlist.m3u8',
+        'region': 'BR',
+    },
+    'redeitv_br': {
+        'name': 'Rede iTV Brasil',
+        'url': 'https://www.apsattv.com/redeitv.m3u',
+        'region': 'BR',
+    },
+    'olhosnatv_br': {
+        'name': 'Olhos na TV Brasil',
+        'url': 'https://www.apsattv.com/olhosnatv.m3u',
+        'region': 'BR',
+    },
+    'nexonic_br': {
+        'name': 'Nexonic Brasil',
+        'url': 'https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/countries/br.m3u',
+        'region': 'BR',
+    },
+
+    # Plataformas FAST (apsattv.com)
     'samsung_br': {
         'name': 'Samsung TV Plus Brasil',
         'url': 'https://www.apsattv.com/ssungbra.m3u',
@@ -43,11 +81,6 @@ SOURCES = {
         'url': 'https://www.apsattv.com/soultv.m3u',
         'region': 'BR',
     },
-    'redeitv_br': {
-        'name': 'Rede iTV Brasil',
-        'url': 'https://www.apsattv.com/redeitv.m3u',
-        'region': 'BR',
-    },
     'movieark_br': {
         'name': 'Movieark Brasil',
         'url': 'https://www.apsattv.com/moviearkbr.m3u',
@@ -59,22 +92,6 @@ SOURCES = {
         'region': 'BR',
     },
 
-    # Brasil (GitHub agregadores)
-    'iptv_org_br': {
-        'name': 'IPTV-Org Brasil',
-        'url': 'https://iptv-org.github.io/iptv/countries/br.m3u',
-        'region': 'BR',
-    },
-    'freetv_br': {
-        'name': 'Free-TV Brasil',
-        'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_brazil.m3u8',
-        'region': 'BR',
-    },
-    'fta_br': {
-        'name': 'FTA-IPTV Brasil',
-        'url': 'https://raw.githubusercontent.com/joaoguidugli/FTA-IPTV-Brasil/master/playlist.m3u8',
-        'region': 'BR',
-    },
 
     # Brasil (BuddyChewChew)
     'plutotv_br': {
@@ -83,12 +100,6 @@ SOURCES = {
         'region': 'BR',
     },
 
-    # Lingua Portuguesa - todos os paises (GitHub)
-    'iptv_org_por': {
-        'name': 'IPTV-Org Português',
-        'url': 'https://iptv-org.github.io/iptv/languages/por.m3u',
-        'region': 'BR',
-    },
 
     # ============================================================
     # EUA
@@ -169,6 +180,26 @@ SOURCES = {
         'url': 'https://iptv-org.github.io/iptv/countries/us.m3u',
         'region': 'US',
     },
+    'xumo_us': {
+        'name': 'Xumo Play',
+        'url': 'https://www.apsattv.com/xumo.m3u',
+        'region': 'US',
+    },
+    'orka_us': {
+        'name': 'Orka TV',
+        'url': 'https://www.apsattv.com/orka.m3u',
+        'region': 'US',
+    },
+    'sportstv_us': {
+        'name': 'Sports TV',
+        'url': 'https://www.apsattv.com/sportstv.m3u',
+        'region': 'US',
+    },
+    'sofast_us': {
+        'name': 'SO FAST',
+        'url': 'https://raw.githubusercontent.com/abusaeeidx/IPTV-Scraper-Zilla/main/SOFAST.m3u',
+        'region': 'US',
+    },
     'freetv_us': {
         'name': 'Free-TV USA',
         'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_usa.m3u8',
@@ -239,75 +270,15 @@ SOURCES = {
         'url': 'https://iptv-org.github.io/iptv/countries/uk.m3u',
         'region': 'GB',
     },
+    'rakuten_gb': {
+        'name': 'Rakuten TV UK',
+        'url': 'https://www.apsattv.com/rakuten_uk.m3u',
+        'region': 'GB',
+    },
     'freetv_gb': {
         'name': 'Free-TV UK',
         'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_uk.m3u8',
         'region': 'GB',
-    },
-
-    # ============================================================
-    # AUSTRALIA
-    # ============================================================
-
-    'samsung_au': {
-        'name': 'Samsung TV Plus AU',
-        'url': 'https://www.apsattv.com/ssungaus.m3u',
-        'region': 'AU',
-    },
-    'lg_au': {
-        'name': 'LG Channels AU',
-        'url': 'https://www.apsattv.com/aulg.m3u',
-        'region': 'AU',
-    },
-    '9fast_au': {
-        'name': '9Fast AU',
-        'url': 'https://www.apsattv.com/9fast.m3u',
-        'region': 'AU',
-    },
-    'kogantvplus_au': {
-        'name': 'Kogantvplus AU',
-        'url': 'https://www.apsattv.com/kogantvplus.m3u',
-        'region': 'AU',
-    },
-    'plex_au': {
-        'name': 'Plex TV AU',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/plex_au.m3u',
-        'region': 'AU',
-    },
-    'iptv_org_au': {
-        'name': 'IPTV-Org AU',
-        'url': 'https://iptv-org.github.io/iptv/countries/au.m3u',
-        'region': 'AU',
-    },
-    'freetv_au': {
-        'name': 'Free-TV Australia',
-        'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_australia.m3u8',
-        'region': 'AU',
-    },
-
-    # ============================================================
-    # NOVA ZELANDIA
-    # ============================================================
-
-    'samsung_nz': {
-        'name': 'Samsung TV Plus NZ',
-        'url': 'https://www.apsattv.com/ssungnz.m3u',
-        'region': 'NZ',
-    },
-    'lg_nz': {
-        'name': 'LG Channels NZ',
-        'url': 'https://www.apsattv.com/nzlg.m3u',
-        'region': 'NZ',
-    },
-    'plex_nz': {
-        'name': 'Plex TV NZ',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/plex_nz.m3u',
-        'region': 'NZ',
-    },
-    'iptv_org_nz': {
-        'name': 'IPTV-Org NZ',
-        'url': 'https://iptv-org.github.io/iptv/countries/nz.m3u',
-        'region': 'NZ',
     },
 
     # ============================================================
@@ -334,10 +305,23 @@ SOURCES = {
         'url': 'https://iptv-org.github.io/iptv/countries/pt.m3u',
         'region': 'PT',
     },
+    'rakuten_pt': {
+        'name': 'Rakuten TV Portugal',
+        'url': 'https://www.apsattv.com/rakuten_pt.m3u',
+        'region': 'PT',
+    },
     'freetv_pt': {
         'name': 'Free-TV Portugal',
         'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_portugal.m3u8',
         'region': 'PT',
+    },
+
+    # Lingua Portuguesa - todos os paises (GitHub). Fica depois das fontes
+    # de Portugal para que, na deduplicacao, os canais PT fiquem no grupo PT.
+    'iptv_org_por': {
+        'name': 'IPTV-Org Português',
+        'url': 'https://iptv-org.github.io/iptv/languages/por.m3u',
+        'region': 'BR',
     },
 
     # ============================================================
@@ -364,40 +348,44 @@ SOURCES = {
     # MULTI-REGIAO / GLOBAL
     # ============================================================
 
-    'whaletvplus': {
-        'name': 'Whale TV Plus',
-        'url': 'https://www.apsattv.com/whaletvplus_all.m3u',
-        'region': 'US',
-    },
-    'tclplus': {
-        'name': 'TCL TV Plus Global',
-        'url': 'https://www.apsattv.com/tclplus.m3u',
-        'region': 'US',
-    },
     'freelivesports': {
         'name': 'Free Live Sports',
         'url': 'https://www.apsattv.com/freelivesports.m3u',
         'region': 'US',
     },
-    'samsungtvplus_all': {
-        'name': 'Samsung TV Plus All',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/samsungtvplus_all.m3u',
+    # TCL global: so entram canais marcados com .US/.CA/.BR/.UK no nome
+    'tcl_global': {
+        'name': 'TCL Channels',
+        'url': 'https://www.apsattv.com/tcl.m3u',
         'region': 'US',
-    },
-    'plex_all': {
-        'name': 'Plex TV All',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/plex_all.m3u',
-        'region': 'US',
-    },
-    'plutotv_all': {
-        'name': 'Pluto TV All',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/plutotv_all.m3u',
-        'region': 'US',
+        'region_from_name': {'.US': 'US', '.CA': 'CA', '.BR': 'BR', '.UK': 'GB', '.GB': 'GB', '.PT': 'PT'},
     },
 }
 
-TARGET_REGIONS = ['BR', 'US', 'GB', 'CA', 'AU', 'NZ', 'PT', 'AO', 'MZ', 'CV']
+TARGET_REGIONS = ['BR', 'US', 'GB', 'CA', 'PT', 'AO', 'MZ', 'CV']
 OUTPUT_FILE = 'playlist.m3u'
+
+# Guarda de sanidade: a playlist nova so e publicada se tiver pelo menos esta
+# fracao dos canais da playlist atual. Para uma reducao intencional (ex.: fontes
+# removidas), rode uma vez com a variavel de ambiente PLAYLIST_FORCE=1.
+MIN_CHANNEL_RATIO = 0.6
+FORCE_ENV_VAR = 'PLAYLIST_FORCE'
+
+SOURCE_TIMEOUT = 30                   # segundos para baixar cada fonte
+SOURCE_RETRY_WAIT = 3                 # espera antes da (unica) nova tentativa
+
+USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+
+# Teste de canais
+TEST_WORKERS = 40                     # threads; o teste e IO-bound, nao depende de CPU
+TEST_TIMEOUT_BUDGET = 10              # segundos no total por canal (playlist + variante)
+TEST_REQUEST_TIMEOUT = 6              # connect/read de cada requisicao
+TEST_MAX_PLAYLIST_BYTES = 128 * 1024  # maximo lido de uma playlist HLS
+TEST_MAX_VARIANTS = 2                 # variantes tentadas de uma master playlist
+TEST_PROGRESS_EVERY = 500
+TEST_MAX_PER_HOST = 4                 # canais simultaneos por host (teto do script antigo; Plex da 429 acima disso)
+TEST_RETRY_WORKERS = 16               # reteste (mais brando) de falhas transitorias
+TEST_RETRY_PAUSE = 15                 # segundos de espera antes do reteste
 
 # Canais extras (VH1 e MTV) adicionados manualmente
 EXTRA_CHANNELS = [
@@ -414,11 +402,6 @@ EXTRA_CHANNELS = [
     {'name': 'VH1+ Classici', 'url': 'https://service-stitcher.clusters.pluto.tv/v1/stitch/embed/hls/channel/6690f892d51259000880d1c4/master.m3u8?deviceId=channel&deviceModel=web&deviceVersion=1.0&appVersion=1.0&deviceType=web&deviceMake=web&deviceDNT=1', 'region': 'IT', 'source': 'Pluto TV IT'},
     # VH1 - Outros
     {'name': 'VH1 Italia', 'url': 'https://content.uplynk.com/channel/36953f5b6546464590d2fcd954bc89cf.m3u8', 'region': 'IT', 'source': 'iptv-org'},
-    # MTV - MoveOnJoy (alta confiabilidade)
-    {'name': 'MTV East', 'url': 'https://fl1.moveonjoy.com/MTV/index.m3u8', 'region': 'US', 'source': 'MoveOnJoy'},
-    {'name': 'MTV2', 'url': 'https://fl1.moveonjoy.com/MTV_2/index.m3u8', 'region': 'US', 'source': 'MoveOnJoy'},
-    {'name': 'MTV Live', 'url': 'https://fl1.moveonjoy.com/MTV_LIVE/index.m3u8', 'region': 'US', 'source': 'MoveOnJoy'},
-    {'name': 'mtvU', 'url': 'https://fl1.moveonjoy.com/MTV_U/index.m3u8', 'region': 'US', 'source': 'MoveOnJoy'},
     # MTV - Pluto TV US
     {'name': "MTV Spankin' New", 'url': 'http://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/5d14fdb8ca91eedee1633117/master.m3u8?appName=web&appVersion=unknown&deviceDNT=0&deviceId=mtv-spankin&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false', 'region': 'US', 'source': 'Pluto TV US'},
     {'name': 'MTV en Español', 'url': 'http://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/5cf96d351652631e36d4331f/master.m3u8?appName=web&appVersion=unknown&deviceDNT=0&deviceId=mtv-espanol&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false', 'region': 'US', 'source': 'Pluto TV US'},
@@ -427,11 +410,6 @@ EXTRA_CHANNELS = [
     {'name': 'MTV Music', 'url': 'http://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/6245d15062cd1f00070a2338/master.m3u8?appName=web&appVersion=unknown&deviceDNT=0&deviceId=mtv-music&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false', 'region': 'DE', 'source': 'Pluto TV DE'},
     {'name': 'MTV Classics FR', 'url': 'http://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/5f92b56a367e170007cd43f4/master.m3u8?appName=web&appVersion=unknown&deviceDNT=0&deviceId=mtv-classics-fr&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false', 'region': 'FR', 'source': 'Pluto TV FR'},
     {'name': 'MTV Originals ES', 'url': 'https://service-stitcher.clusters.pluto.tv/stitch/hls/channel/5f1aadf373bed3000794d1d7/master.m3u8?advertisingId=&appName=web&appVersion=DNT&deviceDNT=0&deviceId=mtv-originals&deviceMake=web&deviceModel=web&deviceType=web&deviceVersion=DNT&includeExtendedEvents=false&serverSideAds=false', 'region': 'ES', 'source': 'Pluto TV ES'},
-    # MTV - Streams adicionais
-    {'name': 'MTV 00s', 'url': 'http://myott.top/stream/DT6QU63K5VX/165.m3u8', 'region': 'INT', 'source': 'myott'},
-    {'name': 'MTV 80s', 'url': 'http://myott.top/stream/DT6QU63K5VX/87.m3u8', 'region': 'INT', 'source': 'myott'},
-    {'name': 'MTV 90s', 'url': 'http://myott.top/stream/DT6QU63K5VX/88.m3u8', 'region': 'INT', 'source': 'myott'},
-    {'name': 'MTV Hits', 'url': 'http://myott.top/stream/DT6QU63K5VX/302.m3u8', 'region': 'INT', 'source': 'myott'},
     # Notícias BR - canais extras
     {'name': 'BandNews TV', 'url': 'https://evpp.mm.uol.com.br/geob_band/bandnewstv/playlist.m3u8', 'region': 'BR', 'source': 'Band'},
     # Rock/Metal - Pluto TV US
@@ -454,12 +432,13 @@ EXTRA_CHANNELS = [
 # ============================================================
 # CLASSIFICACAO DE CANAIS
 # ============================================================
-# 1. BR Noticias              - Canais de notícias brasileiros
-# 2. <Nome do serviço> (BR)   - Canais BR agrupados pelo serviço de origem
-#                                (ex: Samsung TV Plus Brasil, LG Channels Brasil, etc.)
-# 3. US                       - Canais dos EUA
-# 4. CA                       - Canais do Canadá
-# 5. Others                   - Todo o resto
+# 1. BR Noticias    - Canais de notícias brasileiros
+# 2. BR TV Aberta   - Emissoras abertas, públicas, locais e web do Brasil
+# 3. BR FAST        - Canais gratuitos de plataformas (Samsung, LG, TCL, Pluto...)
+# 4. US / CA / UK   - Canais dos EUA, Canadá e Reino Unido
+# 5. PT             - Portugal e países africanos de língua portuguesa
+# 6. Musica         - Canais extras de música de outros países
+# 7. Others         - Qualquer outro caso (não deve ocorrer)
 
 # Keywords para identificar canais de notícias brasileiros
 BR_NEWS_KEYWORDS = [
@@ -539,22 +518,87 @@ def is_br_news(channel_name):
     return any(kw in name_lower for kw in BR_NEWS_KEYWORDS)
 
 
+# Fontes brasileiras de TV aberta/pública/local (o resto do BR vai para BR FAST)
+BR_OPEN_TV_SOURCES = {
+    'IPTV-Org Brasil', 'Free-TV Brasil', 'FTA-IPTV Brasil', 'IPTV-Org Português',
+    'Rede iTV Brasil', 'Olhos na TV Brasil', 'Nexonic Brasil', 'Band',
+}
+
+REGION_GROUPS = {
+    'US': 'US', 'CA': 'CA', 'GB': 'UK',
+    'PT': 'PT', 'AO': 'PT', 'MZ': 'PT', 'CV': 'PT',
+}
+
+
 def get_final_group(original_group, region, channel_name='', source=''):
-    """Determina o grupo final: BR Noticias, nome do serviço (BR), US, CA ou Others."""
+    """Determina o grupo final do canal (ver CLASSIFICACAO DE CANAIS)."""
     region_upper = region.upper() if region else ''
 
     if region_upper == 'BR':
         if is_br_news(channel_name):
             return 'BR Noticias'
-        return source if source else 'BR'
+        return 'BR TV Aberta' if source in BR_OPEN_TV_SOURCES else 'BR FAST'
 
-    if region_upper == 'US':
-        return 'US'
+    if region_upper in REGION_GROUPS:
+        return REGION_GROUPS[region_upper]
 
-    if region_upper == 'CA':
-        return 'CA'
+    if source.startswith('Extra') or region_upper not in TARGET_REGIONS:
+        return 'Musica'
 
     return 'Others'
+
+
+# Atributo "solto" depois da virgula (ex.: HP: #EXTINF:-1,tvg-id="X",tvg-logo="Y",Nome)
+_EXTINF_STRAY_ATTR = re.compile(r'\s*[\w-]+="[^"]*"\s*,')
+_EXTINF_HEAD = re.compile(r'^#EXTINF:\s*([^\s,]*)')
+_EXTINF_DURATION = re.compile(r'-?\d+(?:\.\d+)?')
+
+
+def find_extinf_name_start(extinf_line):
+    """Retorna o indice onde comeca o nome do canal na linha EXTINF (-1 se nao houver).
+
+    O nome vem depois da primeira virgula FORA de aspas (atributos podem conter
+    virgulas entre aspas e o proprio nome pode conter virgulas).
+    """
+    start = -1
+    in_quotes = False
+    for i, c in enumerate(extinf_line):
+        if c == '"':
+            in_quotes = not in_quotes
+        elif c == ',' and not in_quotes:
+            start = i + 1
+            break
+    if start < 0:
+        # Sem virgula fora de aspas (aspas desbalanceadas?): usa a ultima virgula
+        return extinf_line.rfind(',') + 1 or -1
+    # Algumas fontes colocam atributos depois da virgula, separados por virgulas
+    while True:
+        m = _EXTINF_STRAY_ATTR.match(extinf_line, start)
+        if not m:
+            return start
+        start = m.end()
+
+
+def extract_name_from_extinf(extinf_line):
+    """Extrai o nome do canal de uma linha EXTINF."""
+    start = find_extinf_name_start(extinf_line)
+    return extinf_line[start:].strip() if start >= 0 else 'Unknown'
+
+
+def insert_extinf_attr(extinf_line, attr):
+    """Insere um atributo logo apos a duracao (#EXTINF:-1 attr ...).
+
+    Funciona com qualquer duracao (-1, 0, ...); duracao invalida (ex.: "None")
+    e normalizada para -1.
+    """
+    m = _EXTINF_HEAD.match(extinf_line)
+    if not m:
+        return extinf_line
+    duration = m.group(1) if _EXTINF_DURATION.fullmatch(m.group(1)) else '-1'
+    rest = extinf_line[m.end():]
+    if not rest.startswith(','):
+        rest = ' ' + rest.lstrip()
+    return f'#EXTINF:{duration} {attr}{rest}'
 
 
 def extract_group_from_extinf(extinf_line):
@@ -574,6 +618,23 @@ def extract_logo_from_extinf(extinf_line):
 # ============================================================
 
 LOGO_FALLBACKS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logo_fallbacks.json')
+
+# Limites para o arquivo de fallback nao crescer sem controle com lixo
+MAX_LOGO_FALLBACKS = 20000   # total de entradas (acima disso nao aprende novas)
+MAX_LOGO_URL_LENGTH = 500
+MAX_LOGO_KEY_LENGTH = 100
+
+# Logo generico (SepulTV) para canais que continuam sem logo depois dos fallbacks.
+# Arquivo em assets/logo_sepultv.jpg (512x512); o original fica em assets/logo_sepultv_original.png.
+DEFAULT_LOGO_URL = 'https://raw.githubusercontent.com/tenorioabsgit/iptv-tool/main/assets/logo_sepultv.jpg'
+
+
+def is_valid_logo_url(logo):
+    """So aceita URLs http(s) de tamanho razoavel, sem espacos nem aspas."""
+    return (isinstance(logo, str)
+            and logo.lower().startswith(('http://', 'https://'))
+            and len(logo) <= MAX_LOGO_URL_LENGTH
+            and not re.search(r'[\s"<>]', logo))
 
 
 def normalize_channel_name(name):
@@ -600,17 +661,20 @@ def normalize_channel_name(name):
 
 
 def load_logo_fallbacks():
-    """Carrega o mapeamento de fallback de logos do arquivo JSON."""
+    """Carrega o mapeamento de fallback de logos do arquivo JSON.
+
+    Retorna None se o arquivo existir mas nao puder ser lido (para nao ser sobrescrito).
+    """
     if not os.path.exists(LOGO_FALLBACKS_FILE):
         return {}
     try:
         with open(LOGO_FALLBACKS_FILE, 'r', encoding='utf-8') as f:
             data = json.load(f)
-        # Filtrar chaves que começam com _ (comentários)
-        return {k: v for k, v in data.items() if not k.startswith('_')}
-    except Exception as e:
+        # Filtrar chaves que começam com _ (comentários) e valores que não são URLs
+        return {k: v for k, v in data.items() if not k.startswith('_') and is_valid_logo_url(v)}
+    except (OSError, ValueError, AttributeError) as e:
         print(f"  AVISO: Erro ao carregar logo_fallbacks.json: {e}")
-        return {}
+        return None
 
 
 def save_logo_fallbacks(fallbacks):
@@ -624,21 +688,23 @@ def save_logo_fallbacks(fallbacks):
         if not k.startswith('_'):
             data[k] = fallbacks[k]
     try:
-        with open(LOGO_FALLBACKS_FILE, 'w', encoding='utf-8') as f:
+        # Arquivo temporario + troca: nunca deixa o JSON pela metade
+        tmp_file = LOGO_FALLBACKS_FILE + '.tmp'
+        with open(tmp_file, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
-    except Exception as e:
+            f.write('\n')
+        os.replace(tmp_file, LOGO_FALLBACKS_FILE)
+    except OSError as e:
         print(f"  AVISO: Erro ao salvar logo_fallbacks.json: {e}")
 
 
 def update_extinf_logo(extinf_line, logo_url):
     """Adiciona ou atualiza o tvg-logo em uma linha EXTINF."""
     if 'tvg-logo="' in extinf_line:
-        return re.sub(r'tvg-logo="[^"]*"', f'tvg-logo="{logo_url}"', extinf_line)
-    # Sem tvg-logo: adicionar antes da vírgula
-    if '#EXTINF:-1,' in extinf_line and '#EXTINF:-1 ' not in extinf_line:
-        return extinf_line.replace('#EXTINF:-1,', f'#EXTINF:-1 tvg-logo="{logo_url}",', 1)
-    else:
-        return extinf_line.replace('#EXTINF:-1 ', f'#EXTINF:-1 tvg-logo="{logo_url}" ', 1)
+        # lambda: a URL nao pode ser interpretada como template de regex (\1, \g<..>)
+        return re.sub(r'tvg-logo="[^"]*"', lambda m: f'tvg-logo="{logo_url}"', extinf_line)
+    # Sem tvg-logo: adicionar logo apos a duracao
+    return insert_extinf_attr(extinf_line, f'tvg-logo="{logo_url}"')
 
 
 def apply_logo_fallbacks(channels):
@@ -649,6 +715,8 @@ def apply_logo_fallbacks(channels):
     2. Fallback hardcoded: logo_fallbacks.json com URLs curadas manualmente
     """
     fallbacks = load_logo_fallbacks()
+    can_save = fallbacks is not None  # arquivo ilegivel: nao sobrescrever as URLs curadas
+    fallbacks = fallbacks or {}
 
     # Camada 1: construir mapa runtime de nome -> logo a partir dos canais que já têm
     runtime_logos = {}
@@ -672,7 +740,9 @@ def apply_logo_fallbacks(channels):
         if logo:
             # Canal já tem logo - registrar no fallback para uso futuro
             norm, norm_no_accent = normalize_channel_name(ch.get('name', ''))
-            if norm and norm not in fallbacks:
+            if (norm and norm not in fallbacks and norm not in new_fallbacks
+                    and len(norm) <= MAX_LOGO_KEY_LENGTH and is_valid_logo_url(logo)
+                    and len(fallbacks) + len(new_fallbacks) < MAX_LOGO_FALLBACKS):
                 new_fallbacks[norm] = logo
             continue
 
@@ -706,15 +776,24 @@ def apply_logo_fallbacks(channels):
             ch['extinf'] = update_extinf_logo(ch['extinf'], found_logo)
 
     # Atualizar fallback com novos logos descobertos
-    if new_fallbacks:
+    if new_fallbacks and can_save:
         fallbacks.update(new_fallbacks)
         save_logo_fallbacks(fallbacks)
         print(f"  Fallback atualizado com {len(new_fallbacks)} novos logos")
 
-    still_missing = sum(1 for ch in channels if not ch.get('logo', '').strip())
+    # Camada 3: logo generico para quem continua sem logo utilizavel, incluindo
+    # caminhos relativos ou lixo (nao entra no fallback aprendido)
+    applied_default = 0
+    for ch in channels:
+        logo = (ch.get('logo') or '').strip()
+        if not (is_valid_logo_url(logo) or logo.startswith('data:image/')):
+            ch['logo'] = DEFAULT_LOGO_URL
+            ch['extinf'] = update_extinf_logo(ch['extinf'], DEFAULT_LOGO_URL)
+            applied_default += 1
+
     print(f"  Logos aplicados via runtime match: {applied_runtime}")
     print(f"  Logos aplicados via fallback hardcoded: {applied_fallback}")
-    print(f"  Canais ainda sem logo: {still_missing}")
+    print(f"  Logo generico aplicado: {applied_default}")
 
     return channels
 
@@ -722,37 +801,52 @@ def apply_logo_fallbacks(channels):
 def update_extinf_group(extinf_line, new_group):
     """Atualiza o group-title em uma linha EXTINF."""
     if 'group-title="' in extinf_line:
-        return re.sub(r'group-title="[^"]*"', f'group-title="{new_group}"', extinf_line)
-    elif '#EXTINF:-1,' in extinf_line and '#EXTINF:-1 ' not in extinf_line:
-        # Sem atributos: #EXTINF:-1,Name → adiciona group-title antes da vírgula
-        return extinf_line.replace('#EXTINF:-1,', f'#EXTINF:-1 group-title="{new_group}",', 1)
-    else:
-        # Tem atributos mas sem group-title: #EXTINF:-1 tvg-id="...",Name
-        return extinf_line.replace('#EXTINF:-1 ', f'#EXTINF:-1 group-title="{new_group}" ', 1)
+        return re.sub(r'group-title="[^"]*"', lambda m: f'group-title="{new_group}"', extinf_line)
+    # Sem group-title (com ou sem outros atributos): adiciona logo apos a duracao
+    return insert_extinf_attr(extinf_line, f'group-title="{new_group}"')
 
 
 def download_m3u(url, name):
-    """Baixa uma playlist M3U."""
+    """Baixa uma playlist M3U. Retorna (conteudo, qtd_canais, erro); erro e None se deu certo."""
     print(f"  Baixando {name}...")
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+    headers = {'User-Agent': USER_AGENT}
+    error = None
 
-    try:
-        response = requests.get(url, headers=headers, timeout=30)
-        response.raise_for_status()
-        content = response.text
+    for attempt in range(2):  # uma nova tentativa em erro de rede/timeout/5xx
+        if attempt:
+            time.sleep(SOURCE_RETRY_WAIT)
+        try:
+            response = requests.get(url, headers=headers, timeout=SOURCE_TIMEOUT)
+        except requests.RequestException as e:
+            error = f'{type(e).__name__}: {e}'
+            continue
+        if response.status_code >= 500 or response.status_code == 429:
+            error = f'HTTP {response.status_code}'
+            continue
+        if response.status_code >= 400:
+            error = f'HTTP {response.status_code}'
+            break
+        try:
+            # As fontes sao UTF-8, mas varias nao declaram charset (requests chutaria)
+            content = response.content.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            content = response.text
         channel_count = content.count('#EXTINF')
-        print(f"    OK! ({channel_count} canais)")
-        return content, channel_count
-    except Exception as e:
-        print(f"    ERRO: {e}")
-        return None, 0
+        if channel_count == 0:
+            error = 'resposta sem nenhum #EXTINF'
+            break
+        print(f"    OK! {name} ({channel_count} canais)")
+        return content, channel_count, None
+
+    print(f"    ERRO em {name}: {error}")
+    return None, 0, error
 
 
 def update_extinf_name(extinf_line, new_name):
-    """Atualiza o nome do canal na linha EXTINF (após a última vírgula)."""
-    comma_idx = extinf_line.rfind(',')
-    if comma_idx >= 0:
-        return extinf_line[:comma_idx + 1] + new_name
+    """Atualiza o nome do canal na linha EXTINF (ver find_extinf_name_start)."""
+    start = find_extinf_name_start(extinf_line)
+    if start >= 0:
+        return extinf_line[:start] + new_name
     return extinf_line
 
 
@@ -767,7 +861,7 @@ def parse_m3u_to_channels(content, source_name, region):
         if line.startswith('#EXTINF'):
             current_extinf = line
         elif line.startswith('http') and current_extinf:
-            raw_name = current_extinf.split(',')[-1].strip() if ',' in current_extinf else 'Unknown'
+            raw_name = extract_name_from_extinf(current_extinf)
             name = clean_channel_name(raw_name)
             original_group = extract_group_from_extinf(current_extinf)
             logo = extract_logo_from_extinf(current_extinf)
@@ -787,6 +881,18 @@ def parse_m3u_to_channels(content, source_name, region):
     return channels
 
 
+def filter_by_region_tags(channels, tags):
+    """Mantem so os canais cujo nome contem uma das tags (ex.: '.US') e ajusta a regiao."""
+    kept = []
+    for ch in channels:
+        for tag, reg in tags.items():
+            if re.search(re.escape(tag) + r'\b', ch['name']):
+                ch['region'] = reg
+                kept.append(ch)
+                break
+    return kept
+
+
 def deduplicate_channels(channels):
     """Remove canais duplicados baseado na URL do stream."""
     seen_urls = set()
@@ -803,77 +909,250 @@ def deduplicate_channels(channels):
     return unique
 
 
-def test_channel(channel, timeout=8):
-    """Testa se um canal esta funcionando."""
-    url = channel['url']
-    headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+_thread_local = threading.local()
 
+
+def get_session():
+    """Sessao HTTP da thread atual (reaproveita conexoes entre canais do mesmo host)."""
+    session = getattr(_thread_local, 'session', None)
+    if session is None:
+        session = requests.Session()
+        session.headers['User-Agent'] = USER_AGENT
+        session.max_redirects = 5
+        _thread_local.session = session
+    return session
+
+
+_host_limits = {}
+_host_limits_lock = threading.Lock()
+
+
+def _host_limit(url):
+    """Semaforo que limita os testes simultaneos no host da URL."""
+    host = urlsplit(url).netloc.lower()
+    with _host_limits_lock:
+        limit = _host_limits.get(host)
+        if limit is None:
+            limit = _host_limits[host] = threading.BoundedSemaphore(TEST_MAX_PER_HOST)
+    return limit
+
+
+def _looks_like_hls(data):
+    return data.lstrip(b'\xef\xbb\xbf \t\r\n').startswith(b'#EXTM3U')
+
+
+def _looks_like_html(content_type, data):
+    content_type = (content_type or '').lower()
+    if 'text/html' in content_type or 'application/xhtml' in content_type:
+        return True
+    head = data.lstrip(b'\xef\xbb\xbf \t\r\n')[:64].lower()
+    return head.startswith((b'<!doctype html', b'<html'))
+
+
+def _is_hls_url(url):
+    return urlsplit(url).path.lower().endswith(('.m3u8', '.m3u'))
+
+
+def _hls_kind(text):
+    """Classifica uma playlist HLS: 'master', 'media' ou None (invalida)."""
+    if '#EXT-X-STREAM-INF' in text:
+        return 'master'
+    if '#EXTINF' in text or '#EXT-X-TARGETDURATION' in text:
+        return 'media'
+    return None
+
+
+def _hls_variants(text, base_url):
+    """URLs absolutas das variantes de uma master playlist, na ordem em que aparecem."""
+    variants = []
+    expect_uri = False
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('#EXT-X-STREAM-INF'):
+            expect_uri = True
+        elif expect_uri and line and not line.startswith('#'):
+            variants.append(urljoin(base_url, line))
+            expect_uri = False
+    return variants
+
+
+def _fetch_start(url, deadline):
+    """GET (seguindo redirects) lendo so o inicio da resposta.
+
+    Retorna (status_code, content_type, dados, url_final). Playlists HLS sao lidas
+    ate TEST_MAX_PLAYLIST_BYTES; de qualquer outro conteudo so o primeiro bloco
+    (nunca baixa o stream em si).
+    """
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise requests.Timeout('orcamento de tempo do canal esgotado')
+    response = get_session().get(url, timeout=min(TEST_REQUEST_TIMEOUT, remaining), stream=True)
     try:
-        response = requests.get(url, headers=headers, timeout=timeout, stream=True)
+        if response.status_code != 200:
+            return response.status_code, '', b'', response.url
+        chunks = response.iter_content(1024)
+        data = next(chunks, b'')
+        if _looks_like_hls(data):
+            for chunk in chunks:
+                data += chunk
+                if len(data) >= TEST_MAX_PLAYLIST_BYTES or time.monotonic() >= deadline:
+                    break
+        return 200, response.headers.get('Content-Type', ''), data, response.url
+    finally:
+        response.close()
 
-        if response.status_code == 200:
-            first_bytes = next(response.iter_content(1024), b'')
-            response.close()
 
-            if first_bytes:
-                return {**channel, 'status': 'OK'}
+def check_stream(url, deadline):
+    """Verifica se a URL parece um stream reproduzivel. Retorna 'OK' ou o motivo da falha.
 
-        return {**channel, 'status': f'HTTP_{response.status_code}'}
+    - HLS: precisa ser uma playlist valida; se for master, uma das primeiras
+      variantes tem que responder com uma media playlist (segmentos nao sao baixados).
+    - Outros (.ts, .mp4, .mpd...): HTTP 200 com conteudo que nao seja pagina HTML.
+    """
+    status, content_type, data, final_url = _fetch_start(url, deadline)
+    if status != 200:
+        return f'HTTP_{status}'
+    if not data:
+        return 'EMPTY'
 
-    except:
-        return {**channel, 'status': 'ERROR'}
+    if not _looks_like_hls(data):
+        if _looks_like_html(content_type, data):
+            return 'HTML'
+        if _is_hls_url(final_url):
+            return 'NOT_HLS'
+        return 'OK'
+
+    text = data.decode('utf-8', errors='replace')
+    kind = _hls_kind(text)
+    if kind == 'media':
+        return 'OK'
+    if kind is None:
+        return 'HLS_INVALID'
+
+    failure = 'HLS_NO_VARIANT'
+    for variant_url in _hls_variants(text, final_url)[:TEST_MAX_VARIANTS]:
+        try:
+            v_status, _, v_data, _ = _fetch_start(variant_url, deadline)
+        except requests.Timeout:
+            failure = 'VARIANT_TIMEOUT'
+            continue
+        except (requests.RequestException, OSError, ValueError):
+            failure = 'VARIANT_ERROR'
+            continue
+        if v_status != 200:
+            failure = f'VARIANT_HTTP_{v_status}'
+        elif _looks_like_hls(v_data) and _hls_kind(v_data.decode('utf-8', errors='replace')) == 'media':
+            return 'OK'
+        else:
+            failure = 'VARIANT_INVALID'
+    return failure
 
 
-def test_channels_parallel(channels):
-    """Testa canais em paralelo."""
-    cpu_count = multiprocessing.cpu_count()
-    max_workers = max(4, cpu_count - 1)
+def test_channel(channel, timeout=TEST_TIMEOUT_BUDGET):
+    """Testa se um canal esta funcionando (timeout = orcamento total em segundos)."""
+    try:
+        with _host_limit(channel['url']):
+            status = check_stream(channel['url'], time.monotonic() + timeout)
+    except requests.Timeout:
+        status = 'TIMEOUT'
+    except (requests.RequestException, OSError, ValueError):
+        # ValueError cobre URLs malformadas (inclui UnicodeError)
+        status = 'ERROR'
+    return {**channel, 'status': status}
 
-    print(f"\nTestando {len(channels)} canais com {max_workers} workers...")
 
-    results = []
+# Falhas que podem ser so limite de requisicoes/instabilidade: merecem um reteste
+_TRANSIENT_STATUS = re.compile(r'(?:VARIANT_)?(?:TIMEOUT|HTTP_429|HTTP_5\d\d)')
+
+
+def _test_batch(channels, indexes, results, workers):
+    """Testa channels[i] para cada i em indexes, gravando em results[i]."""
     working = 0
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        future_to_index = {executor.submit(test_channel, channels[i]): i for i in indexes}
 
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_to_channel = {executor.submit(test_channel, ch): ch for ch in channels}
-
-        for i, future in enumerate(as_completed(future_to_channel), 1):
-            result = future.result()
-            results.append(result)
+        for done, future in enumerate(as_completed(future_to_index), 1):
+            index = future_to_index[future]
+            try:
+                result = future.result()
+            except Exception as e:  # rede de seguranca: um canal nunca derruba a execucao
+                print(f"  AVISO: erro inesperado ao testar {channels[index]['url']!a}: {e!r}")
+                result = {**channels[index], 'status': 'ERROR'}
+            results[index] = result
 
             if result['status'] == 'OK':
                 working += 1
 
-            if i % 100 == 0 or i == len(channels):
-                print(f"  Progresso: {i}/{len(channels)} ({working} OK)")
+            if done % TEST_PROGRESS_EVERY == 0 or done == len(indexes):
+                print(f"  Progresso: {done}/{len(indexes)} ({working} OK)")
+
+
+def test_channels_parallel(channels):
+    """Testa canais em paralelo. Retorna (resultados na ordem de entrada, qtd OK)."""
+    print(f"\nTestando {len(channels)} canais com {TEST_WORKERS} workers...")
+
+    results = [None] * len(channels)
+
+    # Ordem embaralhada (fixa) para nao disparar dezenas de requisicoes simultaneas
+    # no mesmo host: as fontes listam centenas de canais seguidos do mesmo servidor.
+    order = list(range(len(channels)))
+    random.Random(0).shuffle(order)
+    _test_batch(channels, order, results, TEST_WORKERS)
+
+    retry = [i for i in order if _TRANSIENT_STATUS.fullmatch(results[i]['status'])]
+    if retry:
+        print(f"\nRetestando {len(retry)} canais com falha transitoria "
+              f"(429/5xx/timeout) com {TEST_RETRY_WORKERS} workers...")
+        time.sleep(TEST_RETRY_PAUSE)
+        _test_batch(channels, retry, results, TEST_RETRY_WORKERS)
+
+    working = sum(1 for r in results if r['status'] == 'OK')
+    failures = Counter(r['status'] for r in results if r['status'] != 'OK')
+    if failures:
+        print("  Falhas por motivo: " + ", ".join(f"{k}={v}" for k, v in failures.most_common(12)))
 
     return results, working
 
 
 def collect_all_channels():
-    """Coleta canais de todas as fontes."""
+    """Coleta canais de todas as fontes. Retorna (canais, fontes_com_falha)."""
     print("\nColetando canais...")
 
     all_channels = []
+    failed_sources = []  # [(nome, erro)]
 
     # Download paralelo de todas as fontes
     def fetch_source(source_key, source):
         region = source.get('region', '')
         if region not in TARGET_REGIONS:
-            return []
-        content, count = download_m3u(source['url'], source['name'])
-        if content:
-            return parse_m3u_to_channels(content, source['name'], region)
-        return []
+            return [], None
+        content, count, error = download_m3u(source['url'], source['name'])
+        if not content:
+            return [], error
+        channels = parse_m3u_to_channels(content, source['name'], region)
+        by_name = source.get('region_from_name')
+        if by_name:
+            kept = filter_by_region_tags(channels, by_name)
+            print(f"    {source['name']}: {len(kept)} de {len(channels)} canais nos paises-alvo")
+            channels = kept
+        return channels, None
 
     with ThreadPoolExecutor(max_workers=8) as executor:
-        futures = {
-            executor.submit(fetch_source, key, src): key
-            for key, src in SOURCES.items()
-        }
-        for future in as_completed(futures):
-            channels = future.result()
+        futures = [(src, executor.submit(fetch_source, key, src)) for key, src in SOURCES.items()]
+        # Junta na ordem de SOURCES (e nao na ordem de chegada): assim a deduplicacao
+        # sempre mantem a mesma fonte quando uma URL aparece em mais de uma.
+        for src, future in futures:
+            try:
+                channels, error = future.result()
+            except Exception as e:  # uma fonte com conteudo inesperado nao derruba as outras
+                channels, error = [], f'erro inesperado: {e!r}'
+            if error:
+                failed_sources.append((src['name'], error))
             all_channels.extend(channels)
+
+    print(f"\nFontes com falha: {len(failed_sources)} de {len(SOURCES)}")
+    for name, error in failed_sources:
+        print(f"  - {name}: {error}")
 
     # Adicionar canais extras (VH1, MTV)
     if EXTRA_CHANNELS:
@@ -900,17 +1179,17 @@ def collect_all_channels():
     print(f"  Canais sem logo: {without_logo}")
 
     # Aplicar fallback de logos para canais sem logo
-    if without_logo > 0:
-        print(f"\nAplicando fallback de logos...")
-        all_channels = apply_logo_fallbacks(all_channels)
+    # Sempre roda: alem dos fallbacks, aplica o logo generico a logos inutilizaveis
+    print(f"\nAplicando fallback de logos...")
+    all_channels = apply_logo_fallbacks(all_channels)
 
-    return all_channels
+    return all_channels, failed_sources
 
 
 def generate_m3u_content(channels):
     """Gera conteudo M3U."""
     lines = ['#EXTM3U']
-    lines.append(f'# Atualizado: {datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")}')
+    lines.append(f'# Atualizado: {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")}')
     lines.append(f'# Canais: {len(channels)}')
     lines.append('')
 
@@ -936,21 +1215,72 @@ def generate_m3u_content(channels):
 
 
 # ============================================================
+# GUARDA DE SANIDADE
+# ============================================================
+
+def read_previous_channel_count(path):
+    """Qtd de canais da playlist ja publicada (linha '# Canais: N' ou contagem de #EXTINF).
+
+    Retorna None se o arquivo nao existir.
+    """
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            content = f.read()
+    except OSError:
+        return None
+    match = re.search(r'^# Canais:\s*(\d+)\s*$', content, flags=re.MULTILINE)
+    if match:
+        return int(match.group(1))
+    return sum(1 for line in content.splitlines() if line.startswith('#EXTINF'))
+
+
+def check_sanity(new_count, previous_count, min_ratio=MIN_CHANNEL_RATIO):
+    """Decide se a playlist nova pode ser publicada.
+
+    Retorna None se estiver tudo bem, ou o motivo (string) para NAO publicar.
+    """
+    if new_count <= 0:
+        return 'nenhum canal funcionando'
+    if previous_count and new_count < previous_count * min_ratio:
+        return (f'apenas {new_count} canais funcionando, menos de {min_ratio:.0%} '
+                f'dos {previous_count} da playlist atual')
+    return None
+
+
+def write_run_summary(lines):
+    """Imprime o resumo e, no GitHub Actions, acrescenta ao resumo do job."""
+    print()
+    for line in lines:
+        print(line)
+    summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary_path:
+        try:
+            with open(summary_path, 'a', encoding='utf-8') as f:
+                f.write('\n'.join(lines) + '\n\n')
+        except OSError as e:
+            print(f"  AVISO: nao foi possivel gravar o resumo do job: {e}")
+
+
+# ============================================================
 # MAIN
 # ============================================================
 
 def main():
+    """Gera a playlist. Retorna o codigo de saida (0 = ok, 1 = nada foi publicado)."""
     print("=" * 60)
     print("IPTV PLAYLIST GENERATOR")
     print("=" * 60)
-    print(f"Data: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}")
+    print(f"Data: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}")
 
     # 1. Coletar canais
-    all_channels = collect_all_channels()
+    all_channels, failed_sources = collect_all_channels()
+
+    summary = [f"- Fontes com falha: {len(failed_sources)} de {len(SOURCES)}"]
+    summary += [f"  - {name}: {error}" for name, error in failed_sources]
 
     if not all_channels:
-        print("Nenhum canal encontrado!")
-        return
+        write_run_summary(["ERRO: nenhum canal coletado; playlist NAO atualizada."] + summary)
+        return 1
 
     # 2. Testar canais
     results, working = test_channels_parallel(all_channels)
@@ -959,17 +1289,32 @@ def main():
     working_channels = [r for r in results if r['status'] == 'OK']
 
     print(f"\nResultado: {working}/{len(all_channels)} funcionando ({working*100//len(all_channels)}%)")
+    summary.insert(0, f"- Canais funcionando: {working} de {len(all_channels)} testados")
 
-    # 3. Gerar playlist
+    # 3. Guarda de sanidade: nao publicar uma playlist muito menor que a atual
+    previous_count = read_previous_channel_count(OUTPUT_FILE)
+    problem = check_sanity(len(working_channels), previous_count)
+    forced = os.environ.get(FORCE_ENV_VAR, '').strip().lower() in ('1', 'true', 'yes')
+    if problem and forced and working_channels:
+        print(f"\nAVISO: {problem} - publicando mesmo assim ({FORCE_ENV_VAR} ativo)")
+    elif problem:
+        write_run_summary([f"ERRO: {problem}; playlist NAO atualizada."] + summary)
+        return 1
+
+    # 4. Gerar playlist
     playlist_content = generate_m3u_content(working_channels)
 
-    # 4. Salvar
-    with open(OUTPUT_FILE, 'w', encoding='utf-8') as f:
+    # 5. Salvar (arquivo temporario + troca, para nunca deixar a playlist pela metade)
+    tmp_file = OUTPUT_FILE + '.tmp'
+    with open(tmp_file, 'w', encoding='utf-8') as f:
         f.write(playlist_content)
+    os.replace(tmp_file, OUTPUT_FILE)
 
     print(f"\nPlaylist salva: {OUTPUT_FILE}")
     print(f"Total de canais: {len(working_channels)}")
+    write_run_summary(summary)
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

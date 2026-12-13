@@ -2,7 +2,7 @@
 IPTV Playlist Generator
 Executa automaticamente via GitHub Actions
 
-URL fixa: https://raw.githubusercontent.com/tenorioabsgit/iptv/main/playlist.m3u
+URL fixa: https://raw.githubusercontent.com/tenorioabsgit/iptv-tool/main/playlist.m3u
 """
 
 import re
@@ -80,6 +80,19 @@ SOURCES = {
     'plutotv_br': {
         'name': 'Pluto TV Brasil',
         'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/plutotv_br.m3u',
+        'region': 'BR',
+    },
+
+    # Brasil - TVs locais e web (apsattv.com)
+    'olhosnatv_br': {
+        'name': 'Olhos na TV Brasil',
+        'url': 'https://www.apsattv.com/olhosnatv.m3u',
+        'region': 'BR',
+    },
+    # Brasil - canais oficiais gratuitos (GitHub, derivado do iptv-org)
+    'nexonic_br': {
+        'name': 'Nexonic Brasil',
+        'url': 'https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/countries/br.m3u',
         'region': 'BR',
     },
 
@@ -169,6 +182,26 @@ SOURCES = {
         'url': 'https://iptv-org.github.io/iptv/countries/us.m3u',
         'region': 'US',
     },
+    'xumo_us': {
+        'name': 'Xumo Play',
+        'url': 'https://www.apsattv.com/xumo.m3u',
+        'region': 'US',
+    },
+    'orka_us': {
+        'name': 'Orka TV',
+        'url': 'https://www.apsattv.com/orka.m3u',
+        'region': 'US',
+    },
+    'sportstv_us': {
+        'name': 'Sports TV',
+        'url': 'https://www.apsattv.com/sportstv.m3u',
+        'region': 'US',
+    },
+    'sofast_us': {
+        'name': 'SO FAST',
+        'url': 'https://raw.githubusercontent.com/abusaeeidx/IPTV-Scraper-Zilla/main/SOFAST.m3u',
+        'region': 'US',
+    },
     'freetv_us': {
         'name': 'Free-TV USA',
         'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_usa.m3u8',
@@ -239,75 +272,15 @@ SOURCES = {
         'url': 'https://iptv-org.github.io/iptv/countries/uk.m3u',
         'region': 'GB',
     },
+    'rakuten_gb': {
+        'name': 'Rakuten TV UK',
+        'url': 'https://www.apsattv.com/rakuten_uk.m3u',
+        'region': 'GB',
+    },
     'freetv_gb': {
         'name': 'Free-TV UK',
         'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_uk.m3u8',
         'region': 'GB',
-    },
-
-    # ============================================================
-    # AUSTRALIA
-    # ============================================================
-
-    'samsung_au': {
-        'name': 'Samsung TV Plus AU',
-        'url': 'https://www.apsattv.com/ssungaus.m3u',
-        'region': 'AU',
-    },
-    'lg_au': {
-        'name': 'LG Channels AU',
-        'url': 'https://www.apsattv.com/aulg.m3u',
-        'region': 'AU',
-    },
-    '9fast_au': {
-        'name': '9Fast AU',
-        'url': 'https://www.apsattv.com/9fast.m3u',
-        'region': 'AU',
-    },
-    'kogantvplus_au': {
-        'name': 'Kogantvplus AU',
-        'url': 'https://www.apsattv.com/kogantvplus.m3u',
-        'region': 'AU',
-    },
-    'plex_au': {
-        'name': 'Plex TV AU',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/plex_au.m3u',
-        'region': 'AU',
-    },
-    'iptv_org_au': {
-        'name': 'IPTV-Org AU',
-        'url': 'https://iptv-org.github.io/iptv/countries/au.m3u',
-        'region': 'AU',
-    },
-    'freetv_au': {
-        'name': 'Free-TV Australia',
-        'url': 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_australia.m3u8',
-        'region': 'AU',
-    },
-
-    # ============================================================
-    # NOVA ZELANDIA
-    # ============================================================
-
-    'samsung_nz': {
-        'name': 'Samsung TV Plus NZ',
-        'url': 'https://www.apsattv.com/ssungnz.m3u',
-        'region': 'NZ',
-    },
-    'lg_nz': {
-        'name': 'LG Channels NZ',
-        'url': 'https://www.apsattv.com/nzlg.m3u',
-        'region': 'NZ',
-    },
-    'plex_nz': {
-        'name': 'Plex TV NZ',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/plex_nz.m3u',
-        'region': 'NZ',
-    },
-    'iptv_org_nz': {
-        'name': 'IPTV-Org NZ',
-        'url': 'https://iptv-org.github.io/iptv/countries/nz.m3u',
-        'region': 'NZ',
     },
 
     # ============================================================
@@ -332,6 +305,11 @@ SOURCES = {
     'iptv_org_pt': {
         'name': 'IPTV-Org PT',
         'url': 'https://iptv-org.github.io/iptv/countries/pt.m3u',
+        'region': 'PT',
+    },
+    'rakuten_pt': {
+        'name': 'Rakuten TV Portugal',
+        'url': 'https://www.apsattv.com/rakuten_pt.m3u',
         'region': 'PT',
     },
     'freetv_pt': {
@@ -364,39 +342,21 @@ SOURCES = {
     # MULTI-REGIAO / GLOBAL
     # ============================================================
 
-    'whaletvplus': {
-        'name': 'Whale TV Plus',
-        'url': 'https://www.apsattv.com/whaletvplus_all.m3u',
-        'region': 'US',
-    },
-    'tclplus': {
-        'name': 'TCL TV Plus Global',
-        'url': 'https://www.apsattv.com/tclplus.m3u',
-        'region': 'US',
-    },
     'freelivesports': {
         'name': 'Free Live Sports',
         'url': 'https://www.apsattv.com/freelivesports.m3u',
         'region': 'US',
     },
-    'samsungtvplus_all': {
-        'name': 'Samsung TV Plus All',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/samsungtvplus_all.m3u',
+    # TCL global: so entram canais marcados com .US/.CA/.BR/.UK no nome
+    'tcl_global': {
+        'name': 'TCL Channels',
+        'url': 'https://www.apsattv.com/tcl.m3u',
         'region': 'US',
-    },
-    'plex_all': {
-        'name': 'Plex TV All',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/plex_all.m3u',
-        'region': 'US',
-    },
-    'plutotv_all': {
-        'name': 'Pluto TV All',
-        'url': 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/refs/heads/main/playlists/plutotv_all.m3u',
-        'region': 'US',
+        'region_from_name': {'.US': 'US', '.CA': 'CA', '.BR': 'BR', '.UK': 'GB', '.GB': 'GB', '.PT': 'PT'},
     },
 }
 
-TARGET_REGIONS = ['BR', 'US', 'GB', 'CA', 'AU', 'NZ', 'PT', 'AO', 'MZ', 'CV']
+TARGET_REGIONS = ['BR', 'US', 'GB', 'CA', 'PT', 'AO', 'MZ', 'CV']
 OUTPUT_FILE = 'playlist.m3u'
 
 # Canais extras (VH1 e MTV) adicionados manualmente
@@ -414,11 +374,6 @@ EXTRA_CHANNELS = [
     {'name': 'VH1+ Classici', 'url': 'https://service-stitcher.clusters.pluto.tv/v1/stitch/embed/hls/channel/6690f892d51259000880d1c4/master.m3u8?deviceId=channel&deviceModel=web&deviceVersion=1.0&appVersion=1.0&deviceType=web&deviceMake=web&deviceDNT=1', 'region': 'IT', 'source': 'Pluto TV IT'},
     # VH1 - Outros
     {'name': 'VH1 Italia', 'url': 'https://content.uplynk.com/channel/36953f5b6546464590d2fcd954bc89cf.m3u8', 'region': 'IT', 'source': 'iptv-org'},
-    # MTV - MoveOnJoy (alta confiabilidade)
-    {'name': 'MTV East', 'url': 'https://fl1.moveonjoy.com/MTV/index.m3u8', 'region': 'US', 'source': 'MoveOnJoy'},
-    {'name': 'MTV2', 'url': 'https://fl1.moveonjoy.com/MTV_2/index.m3u8', 'region': 'US', 'source': 'MoveOnJoy'},
-    {'name': 'MTV Live', 'url': 'https://fl1.moveonjoy.com/MTV_LIVE/index.m3u8', 'region': 'US', 'source': 'MoveOnJoy'},
-    {'name': 'mtvU', 'url': 'https://fl1.moveonjoy.com/MTV_U/index.m3u8', 'region': 'US', 'source': 'MoveOnJoy'},
     # MTV - Pluto TV US
     {'name': "MTV Spankin' New", 'url': 'http://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/5d14fdb8ca91eedee1633117/master.m3u8?appName=web&appVersion=unknown&deviceDNT=0&deviceId=mtv-spankin&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false', 'region': 'US', 'source': 'Pluto TV US'},
     {'name': 'MTV en Español', 'url': 'http://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/5cf96d351652631e36d4331f/master.m3u8?appName=web&appVersion=unknown&deviceDNT=0&deviceId=mtv-espanol&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false', 'region': 'US', 'source': 'Pluto TV US'},
@@ -427,11 +382,6 @@ EXTRA_CHANNELS = [
     {'name': 'MTV Music', 'url': 'http://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/6245d15062cd1f00070a2338/master.m3u8?appName=web&appVersion=unknown&deviceDNT=0&deviceId=mtv-music&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false', 'region': 'DE', 'source': 'Pluto TV DE'},
     {'name': 'MTV Classics FR', 'url': 'http://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/5f92b56a367e170007cd43f4/master.m3u8?appName=web&appVersion=unknown&deviceDNT=0&deviceId=mtv-classics-fr&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false', 'region': 'FR', 'source': 'Pluto TV FR'},
     {'name': 'MTV Originals ES', 'url': 'https://service-stitcher.clusters.pluto.tv/stitch/hls/channel/5f1aadf373bed3000794d1d7/master.m3u8?advertisingId=&appName=web&appVersion=DNT&deviceDNT=0&deviceId=mtv-originals&deviceMake=web&deviceModel=web&deviceType=web&deviceVersion=DNT&includeExtendedEvents=false&serverSideAds=false', 'region': 'ES', 'source': 'Pluto TV ES'},
-    # MTV - Streams adicionais
-    {'name': 'MTV 00s', 'url': 'http://myott.top/stream/DT6QU63K5VX/165.m3u8', 'region': 'INT', 'source': 'myott'},
-    {'name': 'MTV 80s', 'url': 'http://myott.top/stream/DT6QU63K5VX/87.m3u8', 'region': 'INT', 'source': 'myott'},
-    {'name': 'MTV 90s', 'url': 'http://myott.top/stream/DT6QU63K5VX/88.m3u8', 'region': 'INT', 'source': 'myott'},
-    {'name': 'MTV Hits', 'url': 'http://myott.top/stream/DT6QU63K5VX/302.m3u8', 'region': 'INT', 'source': 'myott'},
     # Notícias BR - canais extras
     {'name': 'BandNews TV', 'url': 'https://evpp.mm.uol.com.br/geob_band/bandnewstv/playlist.m3u8', 'region': 'BR', 'source': 'Band'},
     # Rock/Metal - Pluto TV US
@@ -454,12 +404,13 @@ EXTRA_CHANNELS = [
 # ============================================================
 # CLASSIFICACAO DE CANAIS
 # ============================================================
-# 1. BR Noticias              - Canais de notícias brasileiros
-# 2. <Nome do serviço> (BR)   - Canais BR agrupados pelo serviço de origem
-#                                (ex: Samsung TV Plus Brasil, LG Channels Brasil, etc.)
-# 3. US                       - Canais dos EUA
-# 4. CA                       - Canais do Canadá
-# 5. Others                   - Todo o resto
+# 1. BR Noticias    - Canais de notícias brasileiros
+# 2. BR TV Aberta   - Emissoras abertas, públicas, locais e web do Brasil
+# 3. BR FAST        - Canais gratuitos de plataformas (Samsung, LG, TCL, Pluto...)
+# 4. US / CA / UK   - Canais dos EUA, Canadá e Reino Unido
+# 5. PT             - Portugal e países africanos de língua portuguesa
+# 6. Musica         - Canais extras de música de outros países
+# 7. Others         - Qualquer outro caso (não deve ocorrer)
 
 # Keywords para identificar canais de notícias brasileiros
 BR_NEWS_KEYWORDS = [
@@ -539,20 +490,32 @@ def is_br_news(channel_name):
     return any(kw in name_lower for kw in BR_NEWS_KEYWORDS)
 
 
+# Fontes brasileiras de TV aberta/pública/local (o resto do BR vai para BR FAST)
+BR_OPEN_TV_SOURCES = {
+    'IPTV-Org Brasil', 'Free-TV Brasil', 'FTA-IPTV Brasil', 'IPTV-Org Português',
+    'Rede iTV Brasil', 'Olhos na TV Brasil', 'Nexonic Brasil', 'Band',
+}
+
+REGION_GROUPS = {
+    'US': 'US', 'CA': 'CA', 'GB': 'UK',
+    'PT': 'PT', 'AO': 'PT', 'MZ': 'PT', 'CV': 'PT',
+}
+
+
 def get_final_group(original_group, region, channel_name='', source=''):
-    """Determina o grupo final: BR Noticias, nome do serviço (BR), US, CA ou Others."""
+    """Determina o grupo final do canal (ver CLASSIFICACAO DE CANAIS)."""
     region_upper = region.upper() if region else ''
 
     if region_upper == 'BR':
         if is_br_news(channel_name):
             return 'BR Noticias'
-        return source if source else 'BR'
+        return 'BR TV Aberta' if source in BR_OPEN_TV_SOURCES else 'BR FAST'
 
-    if region_upper == 'US':
-        return 'US'
+    if region_upper in REGION_GROUPS:
+        return REGION_GROUPS[region_upper]
 
-    if region_upper == 'CA':
-        return 'CA'
+    if source.startswith('Extra') or region_upper not in TARGET_REGIONS:
+        return 'Musica'
 
     return 'Others'
 
@@ -862,9 +825,22 @@ def collect_all_channels():
         if region not in TARGET_REGIONS:
             return []
         content, count = download_m3u(source['url'], source['name'])
-        if content:
-            return parse_m3u_to_channels(content, source['name'], region)
-        return []
+        if not content:
+            return []
+        channels = parse_m3u_to_channels(content, source['name'], region)
+        by_name = source.get('region_from_name')
+        if by_name:
+            kept = []
+            for ch in channels:
+                raw = ch['extinf'].rsplit(',', 1)[-1]
+                for tag, reg in by_name.items():
+                    if re.search(re.escape(tag) + r'\b', raw):
+                        ch['region'] = reg
+                        kept.append(ch)
+                        break
+            print(f"    {source['name']}: {len(kept)} de {len(channels)} canais nos paises-alvo")
+            channels = kept
+        return channels
 
     with ThreadPoolExecutor(max_workers=8) as executor:
         futures = {

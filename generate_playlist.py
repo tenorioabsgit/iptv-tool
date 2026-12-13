@@ -624,6 +624,10 @@ MAX_LOGO_FALLBACKS = 20000   # total de entradas (acima disso nao aprende novas)
 MAX_LOGO_URL_LENGTH = 500
 MAX_LOGO_KEY_LENGTH = 100
 
+# Logo generico (SepulTV) para canais que continuam sem logo depois dos fallbacks.
+# Arquivo em assets/logo_sepultv.jpg (512x512); o original fica em assets/logo_sepultv_original.png.
+DEFAULT_LOGO_URL = 'https://raw.githubusercontent.com/tenorioabsgit/iptv-tool/main/assets/logo_sepultv.jpg'
+
 
 def is_valid_logo_url(logo):
     """So aceita URLs http(s) de tamanho razoavel, sem espacos nem aspas."""
@@ -777,10 +781,19 @@ def apply_logo_fallbacks(channels):
         save_logo_fallbacks(fallbacks)
         print(f"  Fallback atualizado com {len(new_fallbacks)} novos logos")
 
-    still_missing = sum(1 for ch in channels if not ch.get('logo', '').strip())
+    # Camada 3: logo generico para quem continua sem logo utilizavel, incluindo
+    # caminhos relativos ou lixo (nao entra no fallback aprendido)
+    applied_default = 0
+    for ch in channels:
+        logo = (ch.get('logo') or '').strip()
+        if not (is_valid_logo_url(logo) or logo.startswith('data:image/')):
+            ch['logo'] = DEFAULT_LOGO_URL
+            ch['extinf'] = update_extinf_logo(ch['extinf'], DEFAULT_LOGO_URL)
+            applied_default += 1
+
     print(f"  Logos aplicados via runtime match: {applied_runtime}")
     print(f"  Logos aplicados via fallback hardcoded: {applied_fallback}")
-    print(f"  Canais ainda sem logo: {still_missing}")
+    print(f"  Logo generico aplicado: {applied_default}")
 
     return channels
 
@@ -1166,9 +1179,9 @@ def collect_all_channels():
     print(f"  Canais sem logo: {without_logo}")
 
     # Aplicar fallback de logos para canais sem logo
-    if without_logo > 0:
-        print(f"\nAplicando fallback de logos...")
-        all_channels = apply_logo_fallbacks(all_channels)
+    # Sempre roda: alem dos fallbacks, aplica o logo generico a logos inutilizaveis
+    print(f"\nAplicando fallback de logos...")
+    all_channels = apply_logo_fallbacks(all_channels)
 
     return all_channels, failed_sources
 

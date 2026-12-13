@@ -697,6 +697,21 @@ class LogoFallbackTest(unittest.TestCase):
             'canal novo': 'https://cdn.example/novo.png',
         })
 
+    def test_default_logo_for_channels_without_usable_logo(self):
+        channels = [
+            self.channel('Canal Sem Logo Nenhum'),
+            self.channel('Canal Relativo', '/img/a.png'),
+            self.channel('Canal Data', 'data:image/png;base64,AAAA'),
+            self.channel('Canal Ok', 'https://cdn.example/ok.png'),
+        ]
+        saved = json.loads(self.run_apply(channels, {'_comment': 'c'}))
+        self.assertEqual(channels[0]['logo'], gp.DEFAULT_LOGO_URL)
+        self.assertIn(f'tvg-logo="{gp.DEFAULT_LOGO_URL}"', channels[0]['extinf'])
+        self.assertEqual(channels[1]['logo'], gp.DEFAULT_LOGO_URL)
+        self.assertEqual(channels[2]['logo'], 'data:image/png;base64,AAAA')
+        self.assertEqual(channels[3]['logo'], 'https://cdn.example/ok.png')
+        self.assertNotIn(gp.DEFAULT_LOGO_URL, saved.values())
+
     def test_file_size_is_capped(self):
         channels = [self.channel(f'Canal {i}', f'https://cdn.example/{i}.png') for i in range(10)]
         with mock.patch.object(gp, 'MAX_LOGO_FALLBACKS', 4):
